@@ -155,9 +155,26 @@ pub fn run(opts: Options) -> iced::Result {
             position: window::Position::Centered,
             // Title bar and task bar (the .exe gets it from build.rs).
             icon: window::icon::from_file_data(include_bytes!("../../assets/icon.png"), None).ok(),
+            platform_specific: platform_window(),
             ..Default::default()
         })
         .run()
+}
+
+/// On Linux the window's application ID is `rico`, the name of the menu
+/// entry the packages install (`rico.desktop`): the desktop then shows its
+/// icon and groups the window under it.
+#[cfg(target_os = "linux")]
+fn platform_window() -> window::settings::PlatformSpecific {
+    window::settings::PlatformSpecific {
+        application_id: "rico".into(),
+        ..Default::default()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn platform_window() -> window::settings::PlatformSpecific {
+    window::settings::PlatformSpecific::default()
 }
 
 /// The operating system uses a dark theme (light only if it says so).

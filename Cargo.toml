@@ -7,6 +7,66 @@ description = "A lightweight, native alternative Discord client"
 default-run = "rico"
 license = "MIT"
 readme = "README.md"
+repository = "https://github.com/Trive253x/rico"
+homepage = "https://github.com/Trive253x/rico"
+
+# Linux packages (scripts/package-linux.sh): .deb with cargo-deb, .rpm with
+# cargo-generate-rpm (build tools, not dependencies of the program). Both
+# install the two programs, the menu entry and the icon. Libraries that are
+# linked are found by the tools; those loaded at run time (keyboard layouts,
+# Wayland and X11, EGL) are listed by hand.
+[package.metadata.deb]
+name = "rico"
+maintainer = "Trive253x <https://github.com/Trive253x>"
+copyright = "Rico contributors"
+license-file = ["LICENSE", "0"]
+extended-description = """\
+Rico is an alternative Discord client written in Rust, with a graphical \
+interface (rico) and a terminal one (rico-tui) on the same data. Linux \
+build: no microphone or speakers yet (voice calls connect without sound), \
+the token stays in the kernel keyring until reboot; notifications, \
+push-to-talk in the background and streaming the screen are Windows only."""
+section = "net"
+priority = "optional"
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libegl1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6"
+recommends = "xdg-desktop-portal"
+assets = [
+    ["target/release/rico", "usr/bin/", "755"],
+    ["target/release/rico-tui", "usr/bin/", "755"],
+    ["packaging/linux/rico.desktop", "usr/share/applications/", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/rico.png", "644"],
+    ["assets/icon.svg", "usr/share/icons/hicolor/scalable/apps/rico.svg", "644"],
+    ["README.md", "usr/share/doc/rico/README.md", "644"],
+    ["CHANGELOG.md", "usr/share/doc/rico/CHANGELOG.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "rico"
+summary = "A lightweight, native alternative Discord client"
+license = "MIT"
+url = "https://github.com/Trive253x/rico"
+assets = [
+    { source = "target/release/rico", dest = "/usr/bin/rico", mode = "755" },
+    { source = "target/release/rico-tui", dest = "/usr/bin/rico-tui", mode = "755" },
+    { source = "packaging/linux/rico.desktop", dest = "/usr/share/applications/rico.desktop", mode = "644" },
+    { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/rico.png", mode = "644" },
+    { source = "assets/icon.svg", dest = "/usr/share/icons/hicolor/scalable/apps/rico.svg", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/rico/LICENSE", mode = "644", doc = true },
+    { source = "README.md", dest = "/usr/share/doc/rico/README.md", mode = "644", doc = true },
+]
+auto-req = "builtin"
+
+# By library name, so the same package works on Fedora and openSUSE.
+[package.metadata.generate-rpm.requires]
+"libxkbcommon.so.0()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libEGL.so.1()(64bit)" = "*"
+"libwayland-client.so.0()(64bit)" = "*"
+"libwayland-egl.so.1()(64bit)" = "*"
+"libX11.so.6()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"
+"libXcursor.so.1()(64bit)" = "*"
+"libXi.so.6()(64bit)" = "*"
 
 [dependencies]
 aes-gcm = "0.10"

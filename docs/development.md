@@ -177,6 +177,34 @@ Inno Setup install, `cargo-audit`, `cargo-deny`, Python 3, Semgrep and
 Gitleaks. A missing one is "NOT RUN" and the result is then FAILED. A full
 run takes about 25 GB in `target/`.
 
+#### Linux packages
+
+```
+scripts/package-linux.sh               # .deb and .rpm in target/packages, with SHA256SUMS
+scripts/package-linux.sh --skip-build  # package target/release as it is
+```
+
+`package-linux.sh` builds `rico` and `rico-tui` for Linux (x86_64) and makes
+a `.deb` (Debian, Ubuntu, Mint…) with `cargo-deb` and an `.rpm` (Fedora,
+openSUSE, RHEL…) with `cargo-generate-rpm`, both installed on first use at a
+pinned version (build tools: nothing changes in the program's
+dependencies). What goes in the packages is in `Cargo.toml`
+(`[package.metadata.deb]`, `[package.metadata.generate-rpm]`): the two
+programs in `/usr/bin`, the menu entry `packaging/linux/rico.desktop`, the
+icon, README and licence. The linked libraries become dependencies by
+themselves; those loaded at run time (xkbcommon, EGL, Wayland and X11; the
+desktop portal as recommended) are listed by hand (by library name in the
+`.rpm`, so one package fits Fedora and openSUSE). With `RICO_PRERELEASE=rc.N` the
+package version is `0.x.y~rc.N` (deb) or `0.x.y-0.rc.N` (rpm), older than
+the final release. The script checks what is inside and prints the glibc
+the programs need: they run on the distribution they were built on and
+newer ones, so packages for users are built on an old one (Ubuntu 22.04
+or Debian 12).
+
+The packages are not published by `ci-local.ps1` or `release-linux.sh` yet:
+attaching them to the GitHub releases is the next step, with the owner's
+approval.
+
 The workflow files stay in `.github/workflows/` and can be re-enabled from the
 repository's Actions page. The "Sicurezza" workflow (weekly and on every
 push) is still enabled on GitHub; Dependabot still proposes updates. The old
