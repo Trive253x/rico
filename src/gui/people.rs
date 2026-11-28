@@ -729,7 +729,32 @@ impl Gui {
                     if !self.composer.is_empty() && !self.composer.ends_with(' ') {
                         self.composer.push(' ');
                     }
-                    let _ = write!(self.composer, "<@{user_id}> ");
+                    // `@name` in the box, Discord's tag when sending (as
+                    // when chosen from the `@` list).
+                    let guild = self
+                        .store
+                        .current
+                        .as_ref()
+                        .and_then(|c| self.store.channel_guild.get(c));
+                    let name = self
+                        .store
+                        .users
+                        .get(&user_id)
+                        .map(|u| self.store.name_in(guild.map(String::as_str), u));
+                    match name {
+                        Some(name) => {
+                            let c = crate::store::Candidate {
+                                tagged: crate::store::Tagged::User(user_id),
+                                name,
+                                detail: String::new(),
+                            };
+                            let _ = write!(self.composer, "{} ", c.written());
+                            self.chosen.add(&c);
+                        }
+                        None => {
+                            let _ = write!(self.composer, "<@{user_id}> ");
+                        }
+                    }
                     self.profile = None;
                     return iced::widget::operation::focus(composer_id());
                 }

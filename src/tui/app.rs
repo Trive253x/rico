@@ -944,6 +944,7 @@ impl App {
                 self.store.update_member(*m);
                 self.restore_selection(sel);
             }
+            GatewayEvent::MembersChunk(c) => self.store.add_members(*c),
             GatewayEvent::VoiceState(v) => self.store.apply_voice_state(&v, None),
             GatewayEvent::RelationshipUpsert(r) => self.store.upsert_relationship(*r),
             GatewayEvent::RelationshipRemove(id) => self.store.remove_relationship(&id),
