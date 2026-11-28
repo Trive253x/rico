@@ -114,6 +114,9 @@ impl Gui {
         let can_send = self.store.can_send(&channel_id);
         let mut bars = Column::new().spacing(4);
         if can_send {
+            if let Some(p) = self.mention.as_ref().filter(|p| !p.items.is_empty()) {
+                bars = bars.push(mention::view(p));
+            }
             if self.editing.is_some() {
                 bars = bars.push(compose::edit_bar());
             } else if let Some(r) = &self.replying {

@@ -20,6 +20,7 @@ mod jump;
 mod layout;
 mod login;
 mod members;
+mod mention;
 mod messages;
 mod notify;
 mod people;
@@ -42,7 +43,7 @@ use self::chat::{custom_emoji, embed_source, media_box, no_send_permission, prev
 use self::images::demo_shaped;
 use self::layout::with_mentions;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -334,6 +335,17 @@ pub enum Message {
         result: Result<Vec<DMessage>, String>,
     },
     ComposerChanged(String),
+    /// The `@` list: choose a row, the selected row, move, close.
+    MentionChoose(usize),
+    MentionChooseSelected,
+    MentionMove(i32),
+    MentionClose,
+    /// Typing stopped on `@query` in a server: ask Discord for matching
+    /// members (op 8), once per query.
+    MentionSearch {
+        guild_id: String,
+        query: String,
+    },
     Send,
     Sent {
         out: Box<rest::Outgoing>,
@@ -672,6 +684,12 @@ pub struct Gui {
     /// Selected server (`None` = direct messages).
     guild: Option<usize>,
     composer: String,
+    /// The `@` list open above the message box.
+    mention: Option<mention::Picker>,
+    /// Names chosen from that list in the current draft.
+    chosen: mention::Chosen,
+    /// Member searches already asked on the gateway: (server, query).
+    member_searches: HashSet<(String, String)>,
     /// The message being replied to.
     replying: Option<compose::Reply>,
     /// Our message being edited in the text field.
@@ -804,6 +822,9 @@ impl Gui {
             store: Store::default(),
             guild: None,
             composer: String::new(),
+            mention: None,
+            chosen: mention::Chosen::default(),
+            member_searches: HashSet::new(),
             replying: None,
             editing: None,
             confirm_delete: None,
@@ -1137,6 +1158,11 @@ impl Gui {
             | Message::Logout) => return self.handle_login(m),
             m @ (Message::History { .. }
             | Message::ComposerChanged(..)
+            | Message::MentionChoose(..)
+            | Message::MentionChooseSelected
+            | Message::MentionMove(..)
+            | Message::MentionClose
+            | Message::MentionSearch { .. }
             | Message::Send
             | Message::Sent { .. }
             | Message::StartReply(..)
@@ -1434,6 +1460,10 @@ impl Gui {
                 self.store.update_member(*m);
                 return self.after_permission_change();
             }
+            GatewayEvent::MembersChunk(c) => {
+                self.store.add_members(*c);
+                return self.refresh_mention();
+            }
             GatewayEvent::VoiceState(v) => {
                 self.on_voice_state(v);
                 return self.request_small_images();
@@ -1642,6 +1672,9 @@ impl Gui {
             self.confirm_delete = None;
             self.reacting = None;
             self.pending_files.clear();
+            // Tags chosen for another channel's people stay plain text.
+            self.mention = None;
+            self.chosen.clear();
         }
         let needs_history = self.store.open(&id);
         let ack = self.ack(id.clone());

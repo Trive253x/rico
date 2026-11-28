@@ -19,6 +19,7 @@ uses and how it was verified. Every data model has optional fields with
 | 18, 19, 20, 22 Stream Create, Delete, Watch, Set Paused | → | 20 `{stream_key}` to watch a Go Live stream, 19 `{stream_key}` to stop watching or end ours, 18 `{type: "guild", guild_id, channel_id, preferred_region: null}` to start ours, 22 `{stream_key, paused: false}` once Discord created it |
 | 3 Presence Update | → | our status for this session: `{"status": "online"/"idle"/"dnd"/"invisible", "since": 0, "activities": [custom status: {"name": "Custom Status", "type": 4, "state": text, "emoji": {"name"}}], "afk": false}`, sent after the account settings arrive (each new session), when the user changes it and when it changes on another device (not repeated if unchanged). Tried on Discord (2026-11-16): the member list shows the change at once. |
 | 37 Guild Subscriptions (bulk) | → | member list of the open server channel: `{"subscriptions": {guild: {"typing": true, "activities": false, "threads": false, "channels": {channel: [[0, 99], …]}}}}`, sent when a server channel is opened (and for the next page, at most 5) |
+| 8 Request Guild Members | → | the `@` list while writing: `{"guild_id": [guild], "query": start of the name, "limit": 10, "presences": false}`, as Discord's client asks; only after a 300 ms pause in the typing, when the members already known are fewer than 10, once per (server, query) in the session (at most 200 remembered). The answer is `GUILD_MEMBERS_CHUNK` (at most 100 members taken). |
 | 7 Reconnect, 9 Invalid Session | ← | reconnection, possibly with a new session |
 | 0 Dispatch | ← | events, see below |
 
@@ -26,7 +27,7 @@ Who is streaming (Go Live) comes from `self_stream` in the voice states.
 
 Handled events: `READY`, `RESUMED`, `GUILD_CREATE`, `GUILD_DELETE`, `GUILD_EMOJIS_UPDATE`,
 `CHANNEL_CREATE`/`UPDATE`/`DELETE`, `GUILD_ROLE_CREATE`/`UPDATE`/`DELETE`,
-`GUILD_MEMBER_UPDATE`,
+`GUILD_MEMBER_UPDATE`, `GUILD_MEMBERS_CHUNK`,
 `MESSAGE_CREATE`/`UPDATE`/`DELETE`, `TYPING_START`,
 `MESSAGE_REACTION_ADD`/`REMOVE`, `VOICE_STATE_UPDATE`, `VOICE_SERVER_UPDATE`,
 `STREAM_CREATE`, `STREAM_SERVER_UPDATE`, `STREAM_DELETE`,

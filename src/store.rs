@@ -11,15 +11,18 @@ use crate::discord::folders::{GuildFolders, SettingsSnapshot, StatusSettings};
 use crate::discord::member_list::{MemberList, MemberListUpdate};
 use crate::discord::models::{
     cmp_snowflake, kind, Channel, Emoji, Guild, GuildEmoji, GuildEmojisUpdate, GuildMember,
-    GuildMemberUpdate, Message, MessageDelete, MessageUpdate, Reaction, ReactionEvent, Ready, Role,
-    TypingStart, User, UserProfile, VoiceState,
+    GuildMemberUpdate, GuildMembersChunk, Message, MessageDelete, MessageUpdate, Reaction, ReactionEvent,
+    Ready, Role, TypingStart, User, UserProfile, VoiceState,
 };
 use crate::discord::rest::HISTORY_PAGE;
 use crate::permissions::{self, Base};
 
 mod friends;
+mod mentions;
 mod reads;
+
 pub use friends::{FriendPresence, FriendsTab, Relation, MAX_RELATIONS};
+pub use mentions::{Candidate, Tagged, MAX_CANDIDATES as MAX_MENTION_CANDIDATES};
 pub use reads::{Level, MAX_MENTIONS};
 
 /// How long "is typing…" stays visible after the last `TYPING_START`.
@@ -381,6 +384,8 @@ impl Store {
 
     /// Most server profiles kept: beyond this the map starts again.
     const MAX_MEMBERS: usize = 20_000;
+    /// Members taken from one search answer (10 are asked).
+    const MAX_CHUNK_MEMBERS: usize = 100;
 
     fn remember_member(&mut self, guild_id: &str, mut m: GuildMember) {
         let Some(user_id) = m.id().map(str::to_string) else {
@@ -742,6 +747,20 @@ impl Store {
     pub fn delete_role(&mut self, guild_id: &str, role_id: &str) {
         if let Some(g) = self.guilds.iter_mut().find(|g| g.id == guild_id) {
             g.roles.retain(|r| r.id != role_id);
+        }
+    }
+
+    /// Members found by a search, for the `@` list: only for a server we
+    /// know, and at most as many as were asked.
+    pub fn add_members(&mut self, c: GuildMembersChunk) {
+        if self.guild(&c.guild_id).is_none() {
+            return;
+        }
+        for m in c.members.into_iter().take(Self::MAX_CHUNK_MEMBERS) {
+            if let Some(user) = &m.user {
+                self.users.insert(user.id.clone(), user.clone());
+            }
+            self.remember_member(&c.guild_id, m);
         }
     }
 
