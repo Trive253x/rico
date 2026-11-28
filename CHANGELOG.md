@@ -12,6 +12,16 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
   window now carries the application ID `rico`, so the desktop shows Rico's
   icon for it. On Linux there is no sound in calls yet (microphone and
   speakers are Windows only). Not yet attached to the releases.
+- **Tagging with `@`**: typing `@` and the start of a name in the message
+  field opens a list of people and roles above it, as on Discord (people
+  first, then the roles you may tag, then `@everyone` and `@here` if you
+  may use them; at most 10 rows). The arrows move in it, Enter or Tab (or
+  a click) choose, Esc closes it. The field shows `@name` and the message
+  is sent with Discord's tag (`<@id>`, `<@&id>`). In a server the people
+  come from those Rico already knows and, after a short pause in the
+  typing, from a search on Discord's gateway (op 8, the same the official
+  client makes; at most once per name typed). "Mention" in the right-click
+  menu now writes `@name` too.
 - **Link previews and bots' cards**: a link's page (site, title, text, a
   small picture; videos with a large one) and bots' "card" messages
   (coloured bar, author, title, text with mentions, fields three to a row,

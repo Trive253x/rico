@@ -25,7 +25,7 @@ pub fn ready() -> Ready {
                 "roles": [
                     {"id": "100", "name": "@everyone", "position": 0, "permissions": "3526208"},
                     {"id": "5", "name": "Maintainer", "color": 15105570, "position": 3},
-                    {"id": "6", "name": "Contributor", "color": 3447003, "position": 2},
+                    {"id": "6", "name": "Contributor", "color": 3447003, "position": 2, "mentionable": true},
                     {"id": "7", "name": "Moderator", "color": 3066993, "position": 4}
                 ],
                 "members": [

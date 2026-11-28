@@ -39,6 +39,7 @@ in the top bar or on the login screen, or `--lang it`).
 | History, loading older messages | ✅ |
 | Real-time messages, edits, deletions, sending | ✅ |
 | Readable mentions (role names; a click shows the person or the role's members), channels and timestamps; replies, reactions, "is typing…" | ✅ |
+| Tagging people and roles with `@` while writing: a list as on Discord (arrows, Enter or Tab, Esc) | ✅ from 0.20.0 |
 | Previews of attached images and of pictures from links, full-screen view with zoom, saving | ✅ |
 | Animated GIFs: Tenor, Giphy and Klipy links (all through Discord's proxy), attached GIFs | ✅ |
 | GIF picker (Discord's search) and emoji picker (Unicode and server emojis) | ✅ |
@@ -233,6 +234,12 @@ In the GUI:
   `:name:`. The GIF picker shows only the titles until you turn on its
   previews in Settings → Text & images: they come from Klipy, which then
   sees your IP address;
+- type **`@`** and the start of a name to tag someone: a list of people
+  and roles opens above the message field (`@everyone` and `@here` too, if
+  you may use them); **↑**/**↓** move, **Enter** or **Tab** (or a click)
+  choose, **Esc** closes it. The field shows `@name`; the message is sent
+  with Discord's tag, so they get notified. A name typed by hand without
+  choosing it stays plain text, as on Discord;
 - click a **mention**: `@person` opens their profile, `@role` the members
   with that role that Rico has loaded so far;
 - with the mouse over a message a small bar of icons appears (the name shows

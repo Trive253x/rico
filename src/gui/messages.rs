@@ -208,6 +208,78 @@ impl Gui {
         )
     }
 
+    /// Opens, updates or closes the `@` list after the text changed (or
+    /// members arrived). In a server, a search is asked after a pause in
+    /// the typing, if the people known here are few.
+    pub(super) fn refresh_mention(&mut self) -> Task<Message> {
+        let Some(channel_id) = self.store.current.clone() else {
+            self.mention = None;
+            return Task::none();
+        };
+        let Some((_, q)) = mention::query(&self.composer) else {
+            self.mention = None;
+            return Task::none();
+        };
+        let q = q.to_string();
+        let items = self.store.mention_candidates(&channel_id, &q);
+        let selected = match &self.mention {
+            Some(p) if p.query == q => p.selected.min(items.len().saturating_sub(1)),
+            _ => 0,
+        };
+        let few = items.len() < crate::store::MAX_MENTION_CANDIDATES;
+        self.mention = Some(mention::Picker {
+            query: q.clone(),
+            items,
+            selected,
+        });
+        match self.store.channel_guild.get(&channel_id) {
+            Some(guild_id) if few && !q.is_empty() && !self.demo => {
+                let msg = Message::MentionSearch {
+                    guild_id: guild_id.clone(),
+                    query: q,
+                };
+                Task::future(async move {
+                    tokio::time::sleep(mention::SEARCH_PAUSE).await;
+                    msg
+                })
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Writes the chosen row in place of `@query`.
+    fn choose_mention(&mut self, i: usize) -> Task<Message> {
+        let Some(c) = self.mention.as_ref().and_then(|p| p.items.get(i)).cloned() else {
+            return Task::none();
+        };
+        let Some((at, _)) = mention::query(&self.composer) else {
+            self.mention = None;
+            return Task::none();
+        };
+        self.composer = mention::insert(&self.composer, at, &c);
+        self.chosen.add(&c);
+        self.mention = None;
+        Task::batch([
+            iced::widget::operation::focus(composer_id()),
+            iced::widget::operation::move_cursor_to_end(composer_id()),
+        ])
+    }
+
+    /// Asks Discord for the server's members matching `query` (op 8), if
+    /// the text still ends with it and it was not asked before.
+    fn search_members(&mut self, guild_id: String, query: String) {
+        let still = self.mention.as_ref().is_some_and(|p| p.query == query);
+        if !still || self.member_searches.contains(&(guild_id.clone(), query.clone())) {
+            return;
+        }
+        let Some(link) = &self.gateway_link else { return };
+        if self.member_searches.len() >= mention::MAX_SEARCHES {
+            self.member_searches.clear();
+        }
+        link.search_members(guild_id.clone(), query.clone());
+        self.member_searches.insert((guild_id, query));
+    }
+
     pub(super) fn send(&mut self) -> Task<Message> {
         let Some(channel_id) = self.store.current.clone() else {
             return Task::none();
@@ -233,7 +305,9 @@ impl Gui {
             ));
             return Task::none();
         }
-        // `:name:` of the channel server's emojis (that server only).
+        // Names chosen in the `@` list, then `:name:` of the channel
+        // server's emojis (that server only).
+        let content = self.chosen.apply(&content);
         let content = self.store.prepare_outgoing(&channel_id, &content);
         if content.chars().count() > rest::MAX_MESSAGE_CHARS {
             self.status = Some((
@@ -254,6 +328,8 @@ impl Gui {
             })
             .collect();
         self.composer.clear();
+        self.chosen.clear();
+        self.mention = None;
         self.send_out(rest::Outgoing {
             content,
             files,
@@ -436,6 +512,7 @@ impl Gui {
             self.confirm_delete = Some(e.message_id);
             return Task::none();
         }
+        let content = self.chosen.apply(&content);
         let content = self.store.prepare_outgoing(&e.channel_id, &content);
         if content.chars().count() > rest::MAX_MESSAGE_CHARS {
             self.status = Some((
@@ -727,7 +804,32 @@ impl Gui {
                     ));
                 }
             },
-            Message::ComposerChanged(s) => self.composer = s,
+            Message::ComposerChanged(s) => {
+                self.composer = s;
+                if self.composer.is_empty() {
+                    self.chosen.clear();
+                }
+                return self.refresh_mention();
+            }
+            Message::MentionChoose(i) => return self.choose_mention(i),
+            Message::MentionChooseSelected => {
+                let i = self.mention.as_ref().map_or(0, |p| p.selected);
+                return self.choose_mention(i);
+            }
+            Message::MentionMove(step) => {
+                if let Some(p) = &mut self.mention {
+                    let n = p.items.len() as i32;
+                    if n > 0 {
+                        p.selected = (p.selected as i32 + step).rem_euclid(n) as usize;
+                    }
+                }
+            }
+            Message::MentionClose => self.mention = None,
+            Message::MentionSearch { guild_id, query } => self.search_members(guild_id, query),
+            Message::Send if self.mention.as_ref().is_some_and(|p| !p.items.is_empty()) => {
+                let i = self.mention.as_ref().map_or(0, |p| p.selected);
+                return self.choose_mention(i);
+            }
             Message::Send => return self.send(),
             Message::Sent { out, result } => match result {
                 Ok(m) => {
