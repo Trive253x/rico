@@ -45,7 +45,7 @@ in the top bar or on the login screen, or `--lang it`).
 | GIF picker (Discord's search) and emoji picker (Unicode and server emojis) | ✅ |
 | Server emojis in messages and reactions, usable only in their own server | ✅ |
 | Voice chat: who is in voice channels, connection to the voice server, encrypted audio | ✅ |
-| Voice chat: Opus audio, microphone and speakers, DAVE end-to-end encryption | ✅ tested on Discord (receiving and sending) |
+| Voice chat: Opus audio, microphone and speakers, DAVE end-to-end encryption | ✅ tested on Discord (receiving and sending) on Windows; Linux not tested |
 | Avatars (account and server profile), server icons, pictures in the direct messages list | ✅ |
 | Go Live streams: LIVE badge and stream preview | ✅ |
 | Watching Go Live streams (video and sound) | ✅ tested on Discord, 1280×720 at about 30 fps |
@@ -82,7 +82,8 @@ with DAVE, which Discord has required since 1 March 2026: if the server does
 not enable DAVE the call is closed, never continued without end-to-end
 encryption. The microphone opens only with the microphone button and is
 released by turning it off, turning the sound off or leaving. Microphone and
-speakers are Windows only for now. With push-to-talk on, the open
+speakers work on Windows and, **not tested yet**, on Linux (ALSA, which also
+reaches PipeWire and PulseAudio). With push-to-talk on, the open
 microphone sends only while the key is held. Noise suppression (Standard
 by default; RNNoise or DPDFNet's 16 kHz model for keyboard and other
 sudden noise; DPDFNet's model is downloaded once from Hugging Face when
@@ -94,7 +95,7 @@ on your computer before it is encoded.
 built from source with the program). H.264 is covered by patents: building
 OpenH264 from source does not come with Cisco's patent licence, which applies
 only to the binaries Cisco distributes. Watching streams works on every
-system; their sound, like voice chat, only on Windows for now. Streaming your
+system; their sound, like voice chat, on Windows and (not tested) Linux. Streaming your
 own screen is Windows only (Windows Graphics Capture for the picture, WASAPI
 process loopback for the sound). Tested with Discord's servers (receiving,
 with the privacy code matching the official client) and with `--demo` (local
@@ -186,6 +187,9 @@ cargo run --release --bin rico-tui -- --demo
 cargo test                                   # all tests (protocol, voice, interface)
 ```
 
+On Linux building also needs the ALSA headers (`libasound2-dev` on
+Debian and Ubuntu, `alsa-lib-devel` on Fedora) and `pkg-config`.
+
 The binary ends up in `target/release/rico` (`.exe` on Windows). More
 details in [docs/development.md](docs/development.md).
 
@@ -205,12 +209,16 @@ applications menu. The programs need the C library of the system they were
 built on or newer (built on Ubuntu 24.04: glibc 2.39, so Ubuntu 24.04,
 Debian 13, Fedora 40 or newer).
 
-On Linux, for now: **no microphone or speakers** (the audio devices are
-Windows only: a voice call connects but without sound), the token stays in
+From 0.20.0 the releases carry them too, with their SHA-256 in
+`SHA256SUMS-linux.txt`.
+
+On Linux, for now: **voice is not tested** (microphone and speakers go
+through ALSA, which on most desktops leads to PipeWire or PulseAudio; it is
+built and should work, but nobody has tried a call yet), the token stays in
 the kernel keyring only until reboot (then you sign in again), Rico does not
 update itself (install the new package), and desktop notifications,
 push-to-talk while Rico is in the background and streaming your screen are
-Windows only. The packages are not attached to the releases yet.
+Windows only.
 
 ## Usage
 

@@ -15,9 +15,10 @@
 #   3. the installer: installer/rico.iss, unchanged, with Inno Setup 6 run
 #      under Wine (installed on first use in target/ci-local/wine, from a
 #      pinned download checked with its SHA-256);
-#   4. --publish: only from a clean `main` equal to origin/main, with the
+#   4. the Linux packages (.deb and .rpm, scripts/package-linux.sh);
+#   5. --publish: only from a clean `main` equal to origin/main, with the
 #      GitHub CLI signed in: tag and GitHub release with the installer, its
-#      SHA-256 and the CHANGELOG section. Feature versions (x.y.0) and every
+#      SHA-256, the Linux packages and the CHANGELOG section. Feature versions (x.y.0) and every
 #      candidate only with --confirmed, passed only after the owner confirmed
 #      that specific publication.
 #
@@ -153,7 +154,20 @@ else
     add installer "NOT RUN" "earlier steps failed"
 fi
 
-# 4. Release
+# 4. Linux packages (with the candidate's suffix, RICO_PRERELEASE).
+linux_assets=()
+if $ok; then
+    if scripts/package-linux.sh >"$logs/package-linux.log" 2>&1; then
+        linux_assets=(target/packages/rico_*.deb target/packages/rico-*.rpm target/packages/SHA256SUMS-linux.txt)
+        add linux ok "$(basename "${linux_assets[0]}"), $(basename "${linux_assets[1]}")"
+    else
+        fail linux FAILED "see $logs/package-linux.log"
+    fi
+else
+    add linux "NOT RUN" "earlier steps failed"
+fi
+
+# 5. Release
 if $publish; then
     tag="v$version"
     why=
@@ -186,7 +200,7 @@ if $publish; then
     # In-app updates: the signed manifest, when this build has the owner's
     # public keys (rico-sign status: 0 = yes, 3 = no keys yet). The everyday
     # key comes from the system keychain (rico-sign keygen).
-    assets=("$setup")
+    assets=("$setup" "${linux_assets[@]}")
     if [ -z "$why" ]; then
         signer=target/release/rico-sign
         manifest="$logs/rico-update.json"
@@ -227,6 +241,8 @@ if $publish; then
             echo '```'
             echo "$hash"
             echo '```'
+            echo
+            echo "Linux (x86_64): \`.deb\` (Debian, Ubuntu) and \`.rpm\` (Fedora, openSUSE), built on $(. /etc/os-release && echo "$PRETTY_NAME"); SHA-256 in \`SHA256SUMS-linux.txt\`. Voice on Linux is not tested yet (see README)."
             echo
             echo "Video from Go Live streams is decoded with OpenH264 built from source: Cisco's H.264 patent licence does not cover it (see README)."
             echo

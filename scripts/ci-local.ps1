@@ -278,7 +278,12 @@ if ($Publish) {
             $ghArgs = @('release', 'create', $tag) + $assets + @('--verify-tag', '--title', "Rico $($tag.TrimStart('v'))", '--notes-file', $notes)
             if ($Candidate) { $ghArgs += '--prerelease' } else { $ghArgs += '--latest' }
             $ok = (Invoke-Step 'release' $gh $ghArgs) -and $ok
-            if ($ok) { $results[$results.Count - 1].Note = $tag }
+            if ($ok) {
+                $results[$results.Count - 1].Note = $tag
+                # The Linux packages are built on Linux, then attached to this
+                # release (owner's request, 2026-11-29).
+                Add-Result 'linux' 'NOT RUN' "on Linux, at this tag: scripts/package-linux.sh --upload $tag"
+            }
         } else {
             Add-Result 'release' 'NOT RUN' 'the update manifest could not be made'
         }
