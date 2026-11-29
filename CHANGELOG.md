@@ -10,8 +10,12 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
   (x86_64) and makes a `.deb` (Debian, Ubuntu…) and an `.rpm` (Fedora,
   openSUSE…), with both programs, a menu entry and the icon. On Linux the
   window now carries the application ID `rico`, so the desktop shows Rico's
-  icon for it. On Linux there is no sound in calls yet (microphone and
-  speakers are Windows only). Not yet attached to the releases.
+  icon for it. Releases carry the packages (`scripts/release-linux.sh`
+  builds and attaches them; after a release from the PC,
+  `scripts/package-linux.sh --upload <tag>` on Linux).
+- **Voice on Linux (not tested)**: microphone and speakers through ALSA
+  (cpal), which on most desktops reaches PipeWire or PulseAudio; it builds,
+  but no call has been tried on Linux yet. Building needs the ALSA headers.
 - **Tagging with `@`**: typing `@` and the start of a name in the message
   field opens a list of people and roles above it, as on Discord (people
   first, then the roles you may tag, then `@everyone` and `@here` if you

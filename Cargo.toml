@@ -23,7 +23,7 @@ license-file = ["LICENSE", "0"]
 extended-description = """\
 Rico is an alternative Discord client written in Rust, with a graphical \
 interface (rico) and a terminal one (rico-tui) on the same data. Linux \
-build: no microphone or speakers yet (voice calls connect without sound), \
+build: voice (microphone and speakers through ALSA) is not tested yet, \
 the token stays in the kernel keyring until reboot; notifications, \
 push-to-talk in the background and streaming the screen are Windows only."""
 section = "net"
@@ -136,10 +136,13 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-width = "0.2"
 
-# Microphone and speakers: for now Rico targets Windows only (WASAPI).
-# On other systems the voice works without audio devices.
-[target.'cfg(windows)'.dependencies]
+# Microphone and speakers: WASAPI on Windows, ALSA on Linux (not tried yet;
+# building needs the ALSA headers: libasound2-dev or alsa-lib-devel). On
+# other systems the voice works without audio devices.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 cpal = "0.18"
+
+[target.'cfg(windows)'.dependencies]
 # Go Live: screen and window capture (Windows Graphics Capture) and the sound
 # of the streamed program (WASAPI process loopback). Both wrap the system's
 # COM/WinRT interfaces with the `windows` crate cpal already uses; only

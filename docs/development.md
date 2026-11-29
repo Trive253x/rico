@@ -180,8 +180,9 @@ run takes about 25 GB in `target/`.
 #### Linux packages
 
 ```
-scripts/package-linux.sh               # .deb and .rpm in target/packages, with SHA256SUMS
+scripts/package-linux.sh               # .deb and .rpm in target/packages, with SHA256SUMS-linux.txt
 scripts/package-linux.sh --skip-build  # package target/release as it is
+scripts/package-linux.sh --upload TAG  # build at TAG and attach to that release
 ```
 
 `package-linux.sh` builds `rico` and `rico-tui` for Linux (x86_64) and makes
@@ -201,9 +202,15 @@ the programs need: they run on the distribution they were built on and
 newer ones, so packages for users are built on an old one (Ubuntu 22.04
 or Debian 12).
 
-The packages are not published by `ci-local.ps1` or `release-linux.sh` yet:
-attaching them to the GitHub releases is the next step, with the owner's
-approval.
+Releases carry them: `scripts/release-linux.sh` builds them (step 4) and
+attaches them with the installer. A release published from the PC with
+`scripts\ci-local.ps1 -Publish` has no Linux packages yet (the PC has no
+Linux): its table ends with a `linux NOT RUN` line, and on Linux, at the
+tag's commit, `scripts/package-linux.sh --upload v0.x.y[-rc.N]` builds them
+(with the candidate's suffix taken from the tag) and attaches them,
+`.deb`, `.rpm` and `SHA256SUMS-linux.txt`, never replacing a file already
+there. Building on Linux needs the ALSA headers (`libasound2-dev` or
+`alsa-lib-devel`) and `pkg-config` for the audio devices.
 
 The workflow files stay in `.github/workflows/` and can be re-enabled from the
 repository's Actions page. The "Sicurezza" workflow (weekly and on every

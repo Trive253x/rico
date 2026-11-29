@@ -536,10 +536,15 @@ fn accessibility(s: &Settings) -> Element<'_, Message> {
 
 fn voice<'a>(p: &'a Panel, a: &'a AudioSettings, download: &'a ModelDownload) -> Element<'a, Message> {
     let mut items = vec![];
-    if !cfg!(windows) {
+    if cfg!(target_os = "linux") {
         items.push(note(t(
-            "Microphone and speakers work only on Windows for now.",
-            "Microfono e altoparlanti per ora funzionano solo su Windows.",
+            "Voice on Linux is not tested yet: microphone and speakers go through ALSA (PipeWire or PulseAudio on most desktops).",
+            "La voce su Linux non è ancora provata: microfono e altoparlanti passano da ALSA (PipeWire o PulseAudio sulla maggior parte dei desktop).",
+        )));
+    } else if !cfg!(windows) {
+        items.push(note(t(
+            "Microphone and speakers work only on Windows and Linux for now.",
+            "Microfono e altoparlanti per ora funzionano solo su Windows e Linux.",
         )));
     }
     let input = Device(a.input_device.clone());
