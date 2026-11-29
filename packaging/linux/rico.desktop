@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rico
+GenericName=Discord client
+Comment=A lightweight, native alternative Discord client
+Exec=rico
+Icon=rico
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=discord;chat;voice;
+StartupWMClass=rico

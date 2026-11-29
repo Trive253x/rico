@@ -167,7 +167,8 @@ The full list, in order and with the reasons, is in
   threads, forums, pins, search; stickers and bot commands; the webcam;
   server management; the terminal interface at the level of the
   graphical one.
-- **Releases**: signed installer, Linux and macOS builds.
+- **Releases**: signed installer, Linux packages in the releases, macOS
+  builds.
 
 ## Building
 
@@ -187,6 +188,29 @@ cargo test                                   # all tests (protocol, voice, inter
 
 The binary ends up in `target/release/rico` (`.exe` on Windows). More
 details in [docs/development.md](docs/development.md).
+
+### Linux packages
+
+`scripts/package-linux.sh` makes a **.deb** (Debian, Ubuntu, Mint…) and an
+**.rpm** (Fedora, openSUSE, RHEL…) for x86_64 in `target/packages`:
+
+```sh
+scripts/package-linux.sh
+sudo apt install ./target/packages/rico_*_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./target/packages/rico-*.x86_64.rpm      # Fedora, RHEL
+```
+
+They install `rico` and `rico-tui` in `/usr/bin` and Rico in the
+applications menu. The programs need the C library of the system they were
+built on or newer (built on Ubuntu 24.04: glibc 2.39, so Ubuntu 24.04,
+Debian 13, Fedora 40 or newer).
+
+On Linux, for now: **no microphone or speakers** (the audio devices are
+Windows only: a voice call connects but without sound), the token stays in
+the kernel keyring only until reboot (then you sign in again), Rico does not
+update itself (install the new package), and desktop notifications,
+push-to-talk while Rico is in the background and streaming your screen are
+Windows only. The packages are not attached to the releases yet.
 
 ## Usage
 
