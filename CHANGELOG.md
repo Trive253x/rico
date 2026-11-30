@@ -6,6 +6,10 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
 ## 0.20.0 — unreleased
 
+- **Security advisory RUSTSEC-2026-0620** (`curve25519-dalek` 4.1.3, AVX-512
+  backend): Rico is not affected, being built with stable Rust; explained in
+  the README and ignored in `.cargo/audit.toml` with the owner's approval,
+  until openmls allows the fixed 5.1.0.
 - **Linux packages**: `scripts/package-linux.sh` builds Rico for Linux
   (x86_64) and makes a `.deb` (Debian, Ubuntu…) and an `.rpm` (Fedora,
   openSUSE…), with both programs, a menu entry and the icon. On Linux the

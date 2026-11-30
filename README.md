@@ -120,6 +120,20 @@ Fixed in 0.20.0: during a call Rico asks Windows for 1 ms resolution itself
 call ends; the log says so (`voice: system timer at 1 ms during the call`).
 The late ticks still counted in the log show whether it is enough.
 
+## Security advisory RUSTSEC-2026-0620 (curve25519-dalek)
+
+`cargo audit` reports RUSTSEC-2026-0620 (29 November 2026) for
+`curve25519-dalek` 4.1.3, used by the voice encryption (DAVE, through
+openmls): its AVX-512 backend can compute some scalar multiplications
+wrongly. **Rico is not affected**: in 4.1.3 that backend is used only when
+the program is built with a *nightly* Rust compiler, and Rico is built with
+stable Rust (the releases too), which uses the AVX2 or the plain backend,
+both correct. Even if it were used, the worst case would be a valid signature
+of someone in a call seen as invalid (the call would fail), not a leak of
+keys or audio. The fixed version (5.1.0) cannot be used until openmls
+supports it; until then the advisory is ignored in `.cargo/audit.toml`, with
+the owner's approval of 30 November 2026.
+
 ## DPDFNet when the computer is busy
 
 DPDFNet's full model (removed in 0.20.0) needed about 4.5 ms of a core for every 20 ms of voice.
