@@ -12,6 +12,11 @@
 #                                            e.g. by scripts\ci-local.ps1 on
 #                                            the PC), from main at that tag
 #
+# --upload needs a GitHub CLI that can upload files: not in cloud sessions,
+# where GitHub only takes JSON. There, build at the tag with
+# RICO_PRERELEASE set as the tag says, then upload target/packages from the
+# PC: gh release upload TAG <the .deb> <the .rpm> SHA256SUMS-linux.txt
+#
 # The packages go in target/packages, with their SHA-256 in
 # SHA256SUMS-linux.txt. The
 # two tools are installed on first use with `cargo install --locked` at a
@@ -52,7 +57,10 @@ if [ -n "$upload" ]; then
     # REST only (works where GraphQL is not available, like cloud sessions).
     release_id=$(gh api "repos/$REPO/releases/tags/$upload" --jq .id 2>/dev/null) ||
         { echo "release $upload not found (or gh cannot reach GitHub)" >&2; exit 2; }
-    git fetch -q --tags origin
+    # Only this tag: fetching all of them stops at the first local tag that
+    # differs from GitHub's (e.g. an old moved tag).
+    git fetch -q origin "refs/tags/$upload:refs/tags/$upload" ||
+        { echo "cannot fetch the tag $upload" >&2; exit 2; }
     if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$upload^{commit}" 2>/dev/null)" ]; then
         echo "HEAD is not $upload: check out the tag's commit first" >&2
         exit 2
@@ -109,7 +117,11 @@ deb_version=$version
 [ -n "$pre" ] && deb_version="$version~$pre"
 echo "==> deb $deb_version"
 rm -f "$out"/rico_*.deb "$out"/rico-*.rpm "$out"/SHA256SUMS*
-cargo deb --no-build --no-strip --deb-version "$deb_version" --output "$out/" >"$logs/package-deb.log" 2>&1 ||
+# The file name has no "~" (GitHub turns it into "." when uploading, and the
+# name would no longer match SHA256SUMS-linux.txt): 0.20.0-rc.1 in the name,
+# 0.20.0~rc.1 inside the package, where dpkg orders the versions.
+deb_file="rico_${version}${pre:+-$pre}_amd64.deb"
+cargo deb --no-build --no-strip --deb-version "$deb_version" --output "$out/$deb_file" >"$logs/package-deb.log" 2>&1 ||
     failed deb "$logs/package-deb.log"
 
 # 3. .rpm (its own reading of the linked libraries: no rpmbuild needed).
