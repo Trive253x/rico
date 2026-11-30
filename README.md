@@ -67,6 +67,7 @@ in the top bar or on the login screen, or `--lang it`).
 | Replying, reacting, uploading files (drag and drop), editing and deleting your messages, going to the replied message | ✅ tested on Discord |
 | Attach button with the system's file dialog | ✅ |
 | Right-click menu on messages (react, reply, edit, copy text, link or ID, delete) | ✅ |
+| Selecting part of a message's text with the mouse and copying it (Ctrl+C), as on Discord | ✅ from 0.20.0 (not in messages with server emojis) |
 | Right-click menu on people (profile, mention, message, mute for you, moderation, copy name or ID) | ✅ tested in the demo |
 | Right-click menu on server icons (mark as read, mute, folders, copy ID, leave) | ✅ from 0.19.0 |
 | In-app updates (signed, no downgrades, Restart now; "Check now" in Settings › About from 0.19.0) | ✅ from 0.18.0 |
@@ -272,6 +273,10 @@ In the GUI:
   message it answers;
 - a **right click** on a message opens the same actions as a menu, plus
   **Copy text**, **Copy message link** and **Copy message ID**;
+- **select** part of a message with the mouse (drag; a double click selects
+  a word, a triple click the line) and copy it with **Ctrl+C** (Cmd+C on
+  macOS); a click elsewhere clears it. Messages with server emojis in the
+  text cannot be selected yet;
 - a **right click** on a person (name or avatar in the messages, member list,
   voice channels) opens their menu, like on Discord: **Profile**,
   **Mention**, **Message** (opens or starts your direct messages),

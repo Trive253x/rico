@@ -6,6 +6,12 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
 ## 0.20.0 — unreleased
 
+- **Selectable message text**: drag over a message to select part of it, a
+  double click selects a word and a triple click the line; Ctrl+C (Cmd+C)
+  copies it, a click elsewhere clears it, and the cursor is the text
+  I-beam, as on Discord. Mentions, links and spoilers still respond to a
+  click. Not yet in messages with server emojis in the text (they are laid
+  out word by word).
 - **Security advisory RUSTSEC-2026-0620** (`curve25519-dalek` 4.1.3, AVX-512
   backend): Rico is not affected, being built with stable Rust; explained in
   the README and ignored in `.cargo/audit.toml` with the owner's approval,
