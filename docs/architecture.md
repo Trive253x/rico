@@ -82,6 +82,7 @@ src/
 │   ├── compose.rs          reply, edit and delete bars, files to upload,
 │   │                       actions over the message under the mouse
 │   ├── mention.rs          the `@` list over the message field, tags on sending
+│   ├── selectable.rs       message text that can be selected and copied
 │   ├── profile.rs          user profile card (account and server profile)
 │   ├── role.rs             role card from a role mention: its members
 │   ├── stream.rs           Go Live: LIVE badge, preview card, Watch button

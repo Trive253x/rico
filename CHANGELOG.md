@@ -6,6 +6,12 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
 ## 0.20.0 — unreleased
 
+- **Selectable message text**: drag over a message to select part of it, a
+  double click selects a word and a triple click the line; Ctrl+C (Cmd+C)
+  copies it, a click elsewhere clears it, and the cursor is the text
+  I-beam, as on Discord. Mentions, links and spoilers still respond to a
+  click. Not yet in messages with server emojis in the text (they are laid
+  out word by word).
 - **Linux packages**: `scripts/package-linux.sh` builds Rico for Linux
   (x86_64) and makes a `.deb` (Debian, Ubuntu…) and an `.rpm` (Fedora,
   openSUSE…), with both programs, a menu entry and the icon. On Linux the
