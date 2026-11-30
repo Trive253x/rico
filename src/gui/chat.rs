@@ -808,7 +808,8 @@ pub(super) fn rich_segments<'a>(
         if edited {
             spans.push(edited_note());
         }
-        return rich_text(spans).size(size).on_link_click(|m| m).into();
+        // Selectable and copyable, as on Discord.
+        return selectable::selectable(spans).size(size).into();
     }
     let count = segs.iter().filter(|s| shown_emoji(s)).count();
     let only_emojis = segs.iter().all(|s| shown_emoji(s) || s.text.trim().is_empty());

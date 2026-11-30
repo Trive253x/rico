@@ -30,6 +30,7 @@ mod presence;
 mod profile;
 mod ptt;
 mod role;
+mod selectable;
 mod settings;
 mod stream;
 mod style;
