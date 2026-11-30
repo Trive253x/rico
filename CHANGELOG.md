@@ -6,13 +6,21 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
 ## 0.20.0 — unreleased
 
+- **Security advisory RUSTSEC-2026-0620** (`curve25519-dalek` 4.1.3, AVX-512
+  backend): Rico is not affected, being built with stable Rust; explained in
+  the README and ignored in `.cargo/audit.toml` with the owner's approval,
+  until openmls allows the fixed 5.1.0.
 - **Linux packages**: `scripts/package-linux.sh` builds Rico for Linux
   (x86_64) and makes a `.deb` (Debian, Ubuntu…) and an `.rpm` (Fedora,
   openSUSE…), with both programs, a menu entry and the icon. On Linux the
   window now carries the application ID `rico`, so the desktop shows Rico's
   icon for it. Releases carry the packages (`scripts/release-linux.sh`
   builds and attaches them; after a release from the PC,
-  `scripts/package-linux.sh --upload <tag>` on Linux).
+  `scripts/package-linux.sh --upload <tag>` on Linux, or build in a cloud
+  session and upload from the PC). The `.deb`'s file name has no `~`, which
+  GitHub turns into `.` (in 0.20.0-rc.6 the file is `rico_0.20.0.rc.6_amd64.deb`
+  while `SHA256SUMS-linux.txt` says `rico_0.20.0~rc.6_amd64.deb`: same
+  checksum).
 - **Voice on Linux (not tested)**: microphone and speakers through ALSA
   (cpal), which on most desktops reaches PipeWire or PulseAudio; it builds,
   but no call has been tried on Linux yet. Building needs the ALSA headers.
