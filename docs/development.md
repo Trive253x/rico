@@ -209,7 +209,12 @@ Linux): its table ends with a `linux NOT RUN` line, and on Linux, at the
 tag's commit, `scripts/package-linux.sh --upload v0.x.y[-rc.N]` builds them
 (with the candidate's suffix taken from the tag) and attaches them,
 `.deb`, `.rpm` and `SHA256SUMS-linux.txt`, never replacing a file already
-there. Building on Linux needs the ALSA headers (`libasound2-dev` or
+there. In a cloud session GitHub only takes JSON, so the upload fails: build
+there (`RICO_PRERELEASE=rc.N scripts/package-linux.sh` at the tag's commit),
+copy `target/packages` to the PC, check the SHA-256 and upload from it with
+`gh release upload <tag> <files>` (how 0.20.0-rc.6 got them). The `.deb`'s
+file name has no `~` (GitHub would turn it into `.`): `rico_0.20.0-rc.6_amd64.deb`,
+version `0.20.0~rc.6` inside. Building on Linux needs the ALSA headers (`libasound2-dev` or
 `alsa-lib-devel`) and `pkg-config` for the audio devices.
 
 The workflow files stay in `.github/workflows/` and can be re-enabled from the

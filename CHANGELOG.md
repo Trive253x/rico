@@ -12,7 +12,11 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
   window now carries the application ID `rico`, so the desktop shows Rico's
   icon for it. Releases carry the packages (`scripts/release-linux.sh`
   builds and attaches them; after a release from the PC,
-  `scripts/package-linux.sh --upload <tag>` on Linux).
+  `scripts/package-linux.sh --upload <tag>` on Linux, or build in a cloud
+  session and upload from the PC). The `.deb`'s file name has no `~`, which
+  GitHub turns into `.` (in 0.20.0-rc.6 the file is `rico_0.20.0.rc.6_amd64.deb`
+  while `SHA256SUMS-linux.txt` says `rico_0.20.0~rc.6_amd64.deb`: same
+  checksum).
 - **Voice on Linux (not tested)**: microphone and speakers through ALSA
   (cpal), which on most desktops reaches PipeWire or PulseAudio; it builds,
   but no call has been tried on Linux yet. Building needs the ALSA headers.
