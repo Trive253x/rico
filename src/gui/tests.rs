@@ -1408,6 +1408,21 @@ fn full_screen_view() {
     assert!(matches!(gui.viewer.as_ref().unwrap().image, Preview::Failed));
     let _ = gui.update(Message::Saved(Err("disk full".into())));
     assert!(matches!(gui.viewer.as_ref().unwrap().save, SaveState::Failed(_)));
+
+    // Any other file (here a video with a size) opens without downloading
+    // anything: the viewer only offers the download.
+    let video: Attachment = serde_json::from_value(serde_json::json!({
+        "id": "10", "filename": "clip.mp4", "size": 4096,
+        "url": "https://cdn.discordapp.com/attachments/1/10/clip.mp4",
+        "proxy_url": "https://media.discordapp.net/attachments/1/10/clip.mp4",
+        "content_type": "video/mp4", "width": 1280, "height": 720
+    }))
+    .unwrap();
+    let _ = gui.update(Message::OpenViewer(Box::new(video)));
+    let v = gui.viewer.as_ref().unwrap();
+    assert!(v.url.is_none());
+    assert!(matches!(v.image, Preview::Failed));
+    let _ = gui.view();
     let _ = gui.view();
 }
 

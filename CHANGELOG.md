@@ -6,6 +6,11 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
 ## 0.20.0 — unreleased
 
+- **Fix: attachments that are not shown as a picture can be opened** (PDFs,
+  archives, videos, and images when "Show images" is off or the preview
+  failed). Their name was plain text with nothing to click; now it opens the
+  viewer with the Download button. Nothing is run or opened automatically,
+  and with "Show images" off the viewer downloads nothing until Download.
 - **Selectable message text**: drag over a message to select part of it, a
   double click selects a word and a triple click the line; Ctrl+C (Cmd+C)
   copies it, a click elsewhere clears it, and the cursor is the text
