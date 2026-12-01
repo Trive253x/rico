@@ -22,9 +22,10 @@ use tokio_tungstenite::{
 use tracing::{debug, info, warn};
 
 use super::models::{
-    Channel, Guild, GuildDelete, GuildEmojisUpdate, GuildMemberUpdate, GuildNotifySettings, GuildRoleDelete,
-    GuildRoleUpdate, Message, MessageAck, MessageDelete, MessageUpdate, PresenceUpdate, ReactionEvent, Ready,
-    Relationship, StreamCreate, StreamDelete, StreamServerUpdate, TypingStart, VoiceServerUpdate, VoiceState,
+    Channel, Guild, GuildDelete, GuildEmojisUpdate, GuildMemberUpdate, GuildMembersChunk,
+    GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck, MessageDelete, MessageUpdate,
+    PresenceUpdate, ReactionEvent, Ready, Relationship, StreamCreate, StreamDelete, StreamServerUpdate,
+    TypingStart, VoiceServerUpdate, VoiceState,
 };
 use super::{send_json, tick_opt, zlib::ZlibStream};
 
@@ -32,6 +33,8 @@ const DEFAULT_URL: &str = "wss://gateway.discord.gg";
 const QUERY: &str = "/?v=10&encoding=json&compress=zlib-stream";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// Members asked per search (op 8), as many as the `@` list shows.
+const MEMBER_SEARCH_LIMIT: usize = 10;
 
 #[derive(Debug, Clone)]
 pub enum GatewayEvent {
@@ -51,6 +54,8 @@ pub enum GatewayEvent {
     RoleDelete(GuildRoleDelete),
     /// A member's roles, nickname or timeout changed.
     MemberUpdate(Box<GuildMemberUpdate>),
+    /// Members found by a search (op 8), for the `@` list.
+    MembersChunk(Box<GuildMembersChunk>),
     MessageCreate(Box<Message>),
     MessageUpdate(Box<MessageUpdate>),
     MessageDelete(MessageDelete),
@@ -89,6 +94,9 @@ pub enum GatewayEvent {
 /// Commands to send on the gateway.
 #[derive(Debug)]
 pub enum GatewayCommand {
+    /// Op 8: members of a server whose name starts with `query` (the `@`
+    /// list, as Discord's client asks while typing a tag).
+    SearchMembers { guild_id: String, query: String },
     /// Op 4: join a voice channel (or leave it, with `channel_id: None`).
     VoiceState {
         guild_id: Option<String>,
@@ -155,6 +163,10 @@ impl GatewayHandle {
         let _ = self.0.send(GatewayCommand::Presence { status, custom });
     }
 
+    pub fn search_members(&self, guild_id: String, query: String) {
+        let _ = self.0.send(GatewayCommand::SearchMembers { guild_id, query });
+    }
+
     pub fn member_list(&self, guild_id: String, channel_id: String, pages: usize) {
         let _ = self.0.send(GatewayCommand::MemberList {
             guild_id,
@@ -181,6 +193,15 @@ pub fn spawn<E: From<GatewayEvent> + Send + 'static>(
 
 fn command_payload(cmd: &GatewayCommand) -> serde_json::Value {
     match cmd {
+        GatewayCommand::SearchMembers { guild_id, query } => json!({
+            "op": 8,
+            "d": {
+                "guild_id": [guild_id],
+                "query": query,
+                "limit": MEMBER_SEARCH_LIMIT,
+                "presences": false,
+            }
+        }),
         GatewayCommand::VoiceState {
             guild_id,
             channel_id,
@@ -576,6 +597,10 @@ fn dispatch<E: From<GatewayEvent>>(
             Some(r) => GatewayEvent::RoleDelete(r),
             None => return Ok(()),
         },
+        "GUILD_MEMBERS_CHUNK" => match parse_event(name, d) {
+            Some(c) => GatewayEvent::MembersChunk(Box::new(c)),
+            None => return Ok(()),
+        },
         "GUILD_MEMBER_UPDATE" => match parse_event(name, d) {
             Some(m) => GatewayEvent::MemberUpdate(Box::new(m)),
             None => return Ok(()),
@@ -740,6 +765,15 @@ mod tests {
         });
         assert_eq!(p["op"], 22);
         assert_eq!(p["d"]["paused"], false);
+        let p = command_payload(&GatewayCommand::SearchMembers {
+            guild_id: "100".into(),
+            query: "mar".into(),
+        });
+        assert_eq!(p["op"], 8);
+        assert_eq!(p["d"]["guild_id"][0], "100");
+        assert_eq!(p["d"]["query"], "mar");
+        assert_eq!(p["d"]["limit"], 10);
+        assert_eq!(p["d"]["presences"], false);
     }
 
     #[test]

@@ -1,4 +1,6 @@
-//! Microphone and speakers (cpal, Windows only for now).
+//! Microphone and speakers (cpal: WASAPI on Windows, ALSA on Linux, where
+//! the desktop's sound server is reached through its ALSA plugin). Linux is
+//! not tried yet.
 //!
 //! Each device runs on its own thread, which owns the cpal stream until the
 //! [`Capture`] or [`Playback`] value is dropped: dropping it stops the stream
@@ -96,7 +98,7 @@ impl Drop for Worker {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod imp {
     use std::sync::mpsc;
     use std::time::Duration;
@@ -280,7 +282,7 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     use anyhow::{bail, Result};
 
@@ -293,7 +295,7 @@ mod imp {
     }
 
     pub fn start(_: Direction, _: Option<String>) -> Result<(SampleQueue, DeviceFormat, Worker)> {
-        bail!("microphone and speakers are only supported on Windows for now")
+        bail!("microphone and speakers are only supported on Windows and Linux for now")
     }
 
     pub fn names(_: Direction) -> Vec<String> {

@@ -177,6 +177,46 @@ Inno Setup install, `cargo-audit`, `cargo-deny`, Python 3, Semgrep and
 Gitleaks. A missing one is "NOT RUN" and the result is then FAILED. A full
 run takes about 25 GB in `target/`.
 
+#### Linux packages
+
+```
+scripts/package-linux.sh               # .deb and .rpm in target/packages, with SHA256SUMS-linux.txt
+scripts/package-linux.sh --skip-build  # package target/release as it is
+scripts/package-linux.sh --upload TAG  # build at TAG and attach to that release
+```
+
+`package-linux.sh` builds `rico` and `rico-tui` for Linux (x86_64) and makes
+a `.deb` (Debian, Ubuntu, Mint…) with `cargo-deb` and an `.rpm` (Fedora,
+openSUSE, RHEL…) with `cargo-generate-rpm`, both installed on first use at a
+pinned version (build tools: nothing changes in the program's
+dependencies). What goes in the packages is in `Cargo.toml`
+(`[package.metadata.deb]`, `[package.metadata.generate-rpm]`): the two
+programs in `/usr/bin`, the menu entry `packaging/linux/rico.desktop`, the
+icon, README and licence. The linked libraries become dependencies by
+themselves; those loaded at run time (xkbcommon, EGL, Wayland and X11; the
+desktop portal as recommended) are listed by hand (by library name in the
+`.rpm`, so one package fits Fedora and openSUSE). With `RICO_PRERELEASE=rc.N` the
+package version is `0.x.y~rc.N` (deb) or `0.x.y-0.rc.N` (rpm), older than
+the final release. The script checks what is inside and prints the glibc
+the programs need: they run on the distribution they were built on and
+newer ones, so packages for users are built on an old one (Ubuntu 22.04
+or Debian 12).
+
+Releases carry them: `scripts/release-linux.sh` builds them (step 4) and
+attaches them with the installer. A release published from the PC with
+`scripts\ci-local.ps1 -Publish` has no Linux packages yet (the PC has no
+Linux): its table ends with a `linux NOT RUN` line, and on Linux, at the
+tag's commit, `scripts/package-linux.sh --upload v0.x.y[-rc.N]` builds them
+(with the candidate's suffix taken from the tag) and attaches them,
+`.deb`, `.rpm` and `SHA256SUMS-linux.txt`, never replacing a file already
+there. In a cloud session GitHub only takes JSON, so the upload fails: build
+there (`RICO_PRERELEASE=rc.N scripts/package-linux.sh` at the tag's commit),
+copy `target/packages` to the PC, check the SHA-256 and upload from it with
+`gh release upload <tag> <files>` (how 0.20.0-rc.6 got them). The `.deb`'s
+file name has no `~` (GitHub would turn it into `.`): `rico_0.20.0-rc.6_amd64.deb`,
+version `0.20.0~rc.6` inside. Building on Linux needs the ALSA headers (`libasound2-dev` or
+`alsa-lib-devel`) and `pkg-config` for the audio devices.
+
 The workflow files stay in `.github/workflows/` and can be re-enabled from the
 repository's Actions page. The "Sicurezza" workflow (weekly and on every
 push) is still enabled on GitHub; Dependabot still proposes updates. The old

@@ -36,6 +36,23 @@ impl Gui {
                 _ => None,
             }));
         }
+        // The `@` list: the arrows move in it, Tab chooses, Esc closes it
+        // (Enter chooses through the message box).
+        if self.mention.as_ref().is_some_and(|p| !p.items.is_empty()) {
+            subs.push(event::listen_with(|event, _status, _window| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(named),
+                    ..
+                }) => match named {
+                    keyboard::key::Named::ArrowUp => Some(Message::MentionMove(-1)),
+                    keyboard::key::Named::ArrowDown => Some(Message::MentionMove(1)),
+                    keyboard::key::Named::Tab => Some(Message::MentionChooseSelected),
+                    keyboard::key::Named::Escape => Some(Message::MentionClose),
+                    _ => None,
+                },
+                _ => None,
+            }));
+        }
         // The stream's controls go away when the mouse stays still: a timer
         // only while they are shown.
         if self.watch.as_ref().is_some_and(watch::WatchUi::needs_idle_timer) {
@@ -282,6 +299,7 @@ impl Gui {
         // the chat).
         let composing = self.confirm_delete.is_some() || self.editing.is_some() || self.replying.is_some();
         if composing
+            && self.mention.as_ref().is_none_or(|p| p.items.is_empty())
             && self.picker.is_none()
             && self.viewer.is_none()
             && self.profile.is_none()

@@ -28,6 +28,17 @@
 #   RUSTSEC-2026-0331 (libcrux-kem 0.0.7): optional dependencies of hpke-rs
 #   (feature "libcrux"), listed in Cargo.lock but not compiled into Rico
 #   (`cargo tree --target all -e normal -i <crate>` finds nothing).
+#
+# RUSTSEC-2026-0620 (curve25519-dalek 4.1.3, via ed25519-dalek and
+# x25519-dalek in openmls/davey, DAVE): wrong scalar multiplication in the
+# AVX-512 backend. In 4.1.3 that backend is used only when built with a
+# nightly compiler on a CPU with AVX-512; Rico is built with stable Rust
+# (PC 1.100, Linux 1.97), which uses the AVX2 or the serial backend, both
+# unaffected. Worst case if it were used: a valid signature of a call's
+# participant seen as invalid (the call fails), no leak. The fix is 5.1.0,
+# which openmls 0.5 does not allow. Approved by the owner on 2026-11-30.
+# Review when openmls/davey move to curve25519-dalek 5, or if Rico is ever
+# built with nightly.
 ignore = [
     "RUSTSEC-2023-0071",
     "RUSTSEC-2026-0387",
@@ -39,4 +50,5 @@ ignore = [
     "RUSTSEC-2026-0124",
     "RUSTSEC-2026-0330",
     "RUSTSEC-2026-0331",
+    "RUSTSEC-2026-0620",
 ]

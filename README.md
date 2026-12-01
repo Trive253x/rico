@@ -39,12 +39,13 @@ in the top bar or on the login screen, or `--lang it`).
 | History, loading older messages | ✅ |
 | Real-time messages, edits, deletions, sending | ✅ |
 | Readable mentions (role names; a click shows the person or the role's members), channels and timestamps; replies, reactions, "is typing…" | ✅ |
-| Previews of attached images, full-screen view with zoom, saving | ✅ |
+| Tagging people and roles with `@` while writing: a list as on Discord (arrows, Enter or Tab, Esc) | ✅ from 0.20.0 |
+| Previews of attached images and of pictures from links, full-screen view with zoom, saving | ✅ |
 | Animated GIFs: Tenor, Giphy and Klipy links (all through Discord's proxy), attached GIFs | ✅ |
 | GIF picker (Discord's search) and emoji picker (Unicode and server emojis) | ✅ |
 | Server emojis in messages and reactions, usable only in their own server | ✅ |
 | Voice chat: who is in voice channels, connection to the voice server, encrypted audio | ✅ |
-| Voice chat: Opus audio, microphone and speakers, DAVE end-to-end encryption | ✅ tested on Discord (receiving and sending) |
+| Voice chat: Opus audio, microphone and speakers, DAVE end-to-end encryption | ✅ tested on Discord (receiving and sending) on Windows; Linux not tested |
 | Avatars (account and server profile), server icons, pictures in the direct messages list | ✅ |
 | Go Live streams: LIVE badge and stream preview | ✅ |
 | Watching Go Live streams (video and sound) | ✅ tested on Discord, 1280×720 at about 30 fps |
@@ -66,6 +67,7 @@ in the top bar or on the login screen, or `--lang it`).
 | Replying, reacting, uploading files (drag and drop), editing and deleting your messages, going to the replied message | ✅ tested on Discord |
 | Attach button with the system's file dialog | ✅ |
 | Right-click menu on messages (react, reply, edit, copy text, link or ID, delete) | ✅ |
+| Selecting part of a message's text with the mouse and copying it (Ctrl+C), as on Discord | ✅ from 0.20.0 (not in messages with server emojis) |
 | Right-click menu on people (profile, mention, message, mute for you, moderation, copy name or ID) | ✅ tested in the demo |
 | Right-click menu on server icons (mark as read, mute, folders, copy ID, leave) | ✅ from 0.19.0 |
 | In-app updates (signed, no downgrades, Restart now; "Check now" in Settings › About from 0.19.0) | ✅ from 0.18.0 |
@@ -81,7 +83,8 @@ with DAVE, which Discord has required since 1 March 2026: if the server does
 not enable DAVE the call is closed, never continued without end-to-end
 encryption. The microphone opens only with the microphone button and is
 released by turning it off, turning the sound off or leaving. Microphone and
-speakers are Windows only for now. With push-to-talk on, the open
+speakers work on Windows and, **not tested yet**, on Linux (ALSA, which also
+reaches PipeWire and PulseAudio). With push-to-talk on, the open
 microphone sends only while the key is held. Noise suppression (Standard
 by default; RNNoise or DPDFNet's 16 kHz model for keyboard and other
 sudden noise; DPDFNet's model is downloaded once from Hugging Face when
@@ -93,7 +96,7 @@ on your computer before it is encoded.
 built from source with the program). H.264 is covered by patents: building
 OpenH264 from source does not come with Cisco's patent licence, which applies
 only to the binaries Cisco distributes. Watching streams works on every
-system; their sound, like voice chat, only on Windows for now. Streaming your
+system; their sound, like voice chat, on Windows and (not tested) Linux. Streaming your
 own screen is Windows only (Windows Graphics Capture for the picture, WASAPI
 process loopback for the sound). Tested with Discord's servers (receiving,
 with the privacy code matching the official client) and with `--demo` (local
@@ -117,6 +120,20 @@ Fixed in 0.20.0: during a call Rico asks Windows for 1 ms resolution itself
 (`timeBeginPeriod`, as Discord and browsers do) and gives it back when the
 call ends; the log says so (`voice: system timer at 1 ms during the call`).
 The late ticks still counted in the log show whether it is enough.
+
+## Security advisory RUSTSEC-2026-0620 (curve25519-dalek)
+
+`cargo audit` reports RUSTSEC-2026-0620 (29 November 2026) for
+`curve25519-dalek` 4.1.3, used by the voice encryption (DAVE, through
+openmls): its AVX-512 backend can compute some scalar multiplications
+wrongly. **Rico is not affected**: in 4.1.3 that backend is used only when
+the program is built with a *nightly* Rust compiler, and Rico is built with
+stable Rust (the releases too), which uses the AVX2 or the plain backend,
+both correct. Even if it were used, the worst case would be a valid signature
+of someone in a call seen as invalid (the call would fail), not a leak of
+keys or audio. The fixed version (5.1.0) cannot be used until openmls
+supports it; until then the advisory is ignored in `.cargo/audit.toml`, with
+the owner's approval of 30 November 2026.
 
 ## DPDFNet when the computer is busy
 
@@ -166,7 +183,8 @@ The full list, in order and with the reasons, is in
   threads, forums, pins, search; stickers and bot commands; the webcam;
   server management; the terminal interface at the level of the
   graphical one.
-- **Releases**: signed installer, Linux and macOS builds.
+- **Releases**: signed installer, Linux packages in the releases, macOS
+  builds.
 
 ## Building
 
@@ -184,8 +202,38 @@ cargo run --release --bin rico-tui -- --demo
 cargo test                                   # all tests (protocol, voice, interface)
 ```
 
+On Linux building also needs the ALSA headers (`libasound2-dev` on
+Debian and Ubuntu, `alsa-lib-devel` on Fedora) and `pkg-config`.
+
 The binary ends up in `target/release/rico` (`.exe` on Windows). More
 details in [docs/development.md](docs/development.md).
+
+### Linux packages
+
+`scripts/package-linux.sh` makes a **.deb** (Debian, Ubuntu, Mint…) and an
+**.rpm** (Fedora, openSUSE, RHEL…) for x86_64 in `target/packages`:
+
+```sh
+scripts/package-linux.sh
+sudo apt install ./target/packages/rico_*_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./target/packages/rico-*.x86_64.rpm      # Fedora, RHEL
+```
+
+They install `rico` and `rico-tui` in `/usr/bin` and Rico in the
+applications menu. The programs need the C library of the system they were
+built on or newer (built on Ubuntu 24.04: glibc 2.39, so Ubuntu 24.04,
+Debian 13, Fedora 40 or newer).
+
+From 0.20.0 the releases carry them too, with their SHA-256 in
+`SHA256SUMS-linux.txt`.
+
+On Linux, for now: **voice is not tested** (microphone and speakers go
+through ALSA, which on most desktops leads to PipeWire or PulseAudio; it is
+built and should work, but nobody has tried a call yet), the token stays in
+the kernel keyring only until reboot (then you sign in again), Rico does not
+update itself (install the new package), and desktop notifications,
+push-to-talk while Rico is in the background and streaming your screen are
+Windows only.
 
 ## Usage
 
@@ -209,6 +257,12 @@ In the GUI:
   `:name:`. The GIF picker shows only the titles until you turn on its
   previews in Settings → Text & images: they come from Klipy, which then
   sees your IP address;
+- type **`@`** and the start of a name to tag someone: a list of people
+  and roles opens above the message field (`@everyone` and `@here` too, if
+  you may use them); **↑**/**↓** move, **Enter** or **Tab** (or a click)
+  choose, **Esc** closes it. The field shows `@name`; the message is sent
+  with Discord's tag, so they get notified. A name typed by hand without
+  choosing it stays plain text, as on Discord;
 - click a **mention**: `@person` opens their profile, `@role` the members
   with that role that Rico has loaded so far;
 - with the mouse over a message a small bar of icons appears (the name shows
@@ -219,6 +273,10 @@ In the GUI:
   message it answers;
 - a **right click** on a message opens the same actions as a menu, plus
   **Copy text**, **Copy message link** and **Copy message ID**;
+- **select** part of a message with the mouse (drag; a double click selects
+  a word, a triple click the line) and copy it with **Ctrl+C** (Cmd+C on
+  macOS); a click elsewhere clears it. Messages with server emojis in the
+  text cannot be selected yet;
 - a **right click** on a person (name or avatar in the messages, member list,
   voice channels) opens their menu, like on Discord: **Profile**,
   **Mention**, **Message** (opens or starts your direct messages),

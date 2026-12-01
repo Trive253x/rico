@@ -128,6 +128,9 @@ pub struct Role {
     pub position: i64,
     #[serde(default, deserialize_with = "crate::permissions::de_bits")]
     pub permissions: u64,
+    /// Anyone can tag it (`@role`); otherwise only who may tag everyone.
+    #[serde(default)]
+    pub mentionable: bool,
 }
 
 /// Member of a server: nickname, server avatar and roles. In messages it
@@ -696,6 +699,14 @@ pub struct GuildMemberUpdate {
     pub guild_id: String,
     #[serde(flatten)]
     pub member: GuildMember,
+}
+
+/// `GUILD_MEMBERS_CHUNK`: members found by a search (op 8).
+#[derive(Debug, Clone, Deserialize)]
+pub struct GuildMembersChunk {
+    pub guild_id: String,
+    #[serde(default)]
+    pub members: Vec<GuildMember>,
 }
 
 /// `GUILD_DELETE`: we left the server (or it is temporarily unavailable).

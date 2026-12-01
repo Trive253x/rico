@@ -6,20 +6,60 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
 ## 0.20.0 — unreleased
 
+- **Selectable message text**: drag over a message to select part of it, a
+  double click selects a word and a triple click the line; Ctrl+C (Cmd+C)
+  copies it, a click elsewhere clears it, and the cursor is the text
+  I-beam, as on Discord. Mentions, links and spoilers still respond to a
+  click. Not yet in messages with server emojis in the text (they are laid
+  out word by word).
+- **Security advisory RUSTSEC-2026-0620** (`curve25519-dalek` 4.1.3, AVX-512
+  backend): Rico is not affected, being built with stable Rust; explained in
+  the README and ignored in `.cargo/audit.toml` with the owner's approval,
+  until openmls allows the fixed 5.1.0.
+- **Linux packages**: `scripts/package-linux.sh` builds Rico for Linux
+  (x86_64) and makes a `.deb` (Debian, Ubuntu…) and an `.rpm` (Fedora,
+  openSUSE…), with both programs, a menu entry and the icon. On Linux the
+  window now carries the application ID `rico`, so the desktop shows Rico's
+  icon for it. Releases carry the packages (`scripts/release-linux.sh`
+  builds and attaches them; after a release from the PC,
+  `scripts/package-linux.sh --upload <tag>` on Linux, or build in a cloud
+  session and upload from the PC). The `.deb`'s file name has no `~`, which
+  GitHub turns into `.` (in 0.20.0-rc.6 the file is `rico_0.20.0.rc.6_amd64.deb`
+  while `SHA256SUMS-linux.txt` says `rico_0.20.0~rc.6_amd64.deb`: same
+  checksum).
+- **Voice on Linux (not tested)**: microphone and speakers through ALSA
+  (cpal), which on most desktops reaches PipeWire or PulseAudio; it builds,
+  but no call has been tried on Linux yet. Building needs the ALSA headers.
+- **Tagging with `@`**: typing `@` and the start of a name in the message
+  field opens a list of people and roles above it, as on Discord (people
+  first, then the roles you may tag, then `@everyone` and `@here` if you
+  may use them; at most 10 rows). The arrows move in it, Enter or Tab (or
+  a click) choose, Esc closes it. The field shows `@name` and the message
+  is sent with Discord's tag (`<@id>`, `<@&id>`). In a server the people
+  come from those Rico already knows and, after a short pause in the
+  typing, from a search on Discord's gateway (op 8, the same the official
+  client makes; at most once per name typed). "Mention" in the right-click
+  menu now writes `@name` too.
 - **Link previews and bots' cards**: a link's page (site, title, text, a
   small picture; videos with a large one) and bots' "card" messages
   (coloured bar, author, title, text with mentions, fields three to a row,
   picture, footer and time) are shown under the message. Their pictures
   come only from Discord's proxy, never from the linked site. Texts are cut
   to Discord's limits and a malformed card loses only what is wrong.
-- **Previews open in the browser**: a click on a preview's title or
-  picture (also a GIF's) asks "Open this link in your browser?", showing
-  the site in large and the whole address, then opens it in the default
-  browser. Only `http`/`https` web addresses: never local or private ones
+- **Previews open in the browser**: a click on a preview's title (or on a
+  page preview's link) asks "Open this link in your browser?", showing the
+  site in large and the whole address, then opens it in the default
+  browser. Its pictures open in Rico's full-screen view instead (see
+  below). Only `http`/`https` web addresses: never local or private ones
   (`localhost`, `192.168.…`, `.local`…), nor ones with a user name or
   password; international names are shown as `xn--`. The address is
   handed to the system as one argument (`rundll32 url.dll`, `open`,
   `xdg-open`), never through a shell. Nothing is opened in the demo.
+- **Pictures from links open and save like attachments**: a click on a
+  card's picture or thumbnail, or on a link's image or GIF, opens it full
+  screen (zoom, "Download"), like an attached image. It is downloaded from
+  Discord's proxy, never from the linked site; a GIF from Tenor or Giphy is
+  shown animated and saved as its clip (`.mp4`).
 - **Spoilers**: `||text||` is a block of colour until clicked (also inside
   cards), pictures marked as spoilers are a "SPOILER" box, and the preview
   of a link written in a spoiler stays hidden with it. Hidden pictures are

@@ -19,6 +19,7 @@ src/
 ├── settings.rs             client settings (theme, zoom, layout, images, audio)
 ├── store.rs                session data, shared by the two interfaces
 ├── store/friends.rs        friends, friend requests, blocked people, friends' status
+├── store/mentions.rs       who and which roles the `@` list offers in a channel
 ├── store/reads.rs          read positions, mentions, notification settings
 ├── text.rs                 Discord tags (<@id>, <#id>, <:emoji:id>, <t:…>)
 │                           made readable; `:name:` → server emoji when sending
@@ -82,6 +83,8 @@ src/
 │   ├── picker.rs           GIF and emoji picker
 │   ├── compose.rs          reply, edit and delete bars, files to upload,
 │   │                       actions over the message under the mouse
+│   ├── mention.rs          the `@` list over the message field, tags on sending
+│   ├── selectable.rs       message text that can be selected and copied
 │   ├── profile.rs          user profile card (account and server profile)
 │   ├── role.rs             role card from a role mention: its members
 │   ├── stream.rs           Go Live: LIVE badge, preview card, Watch button

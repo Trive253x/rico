@@ -114,6 +114,9 @@ impl Gui {
         let can_send = self.store.can_send(&channel_id);
         let mut bars = Column::new().spacing(4);
         if can_send {
+            if let Some(p) = self.mention.as_ref().filter(|p| !p.items.is_empty()) {
+                bars = bars.push(mention::view(p));
+            }
             if self.editing.is_some() {
                 bars = bars.push(compose::edit_bar());
             } else if let Some(r) = &self.replying {
@@ -626,7 +629,9 @@ pub(super) fn message_body<'a>(
                 .into(),
             None => Space::new().width(0).height(0).into(),
         };
-        let open = e.link.clone().map(Message::OpenLink);
+        // Opened and saved as what is shown (a GIF's clip stays animated).
+        let open = embed_source(e, previews)
+            .map(|u| Message::OpenViewer(Box::new(media::link_image(u, e.width, e.height))));
         col = col.push(column![media_box(state, w, h, open), caption].spacing(4));
     }
 
@@ -803,7 +808,8 @@ pub(super) fn rich_segments<'a>(
         if edited {
             spans.push(edited_note());
         }
-        return rich_text(spans).size(size).on_link_click(|m| m).into();
+        // Selectable and copyable, as on Discord.
+        return selectable::selectable(spans).size(size).into();
     }
     let count = segs.iter().filter(|s| shown_emoji(s)).count();
     let only_emojis = segs.iter().all(|s| shown_emoji(s) || s.text.trim().is_empty());
@@ -976,7 +982,8 @@ pub(super) fn card_view<'a>(
     if show_images {
         if let Some(i) = &card.image {
             let (w, h) = media::display_size(i.width, i.height);
-            body = body.push(media_box(previews.get(&i.url), w, h, open.clone()));
+            let open = Message::OpenViewer(Box::new(media::link_image(&i.url, i.width, i.height)));
+            body = body.push(media_box(previews.get(&i.url), w, h, Some(open)));
         }
     }
     let mut footer: Vec<String> = card.footer.into_iter().collect();
@@ -992,13 +999,14 @@ pub(super) fn card_view<'a>(
         );
     }
     if let Some(link) = card.link.filter(|_| bare) {
-        body = body.push(clickable(text(link).size(12).color(pal::accent()), open.clone()));
+        body = body.push(clickable(text(link).size(12).color(pal::accent()), open));
     }
     let mut content = Row::new().spacing(12).push(body.width(Length::Fill));
     if show_images {
         if let Some(th) = &card.thumbnail {
             let (w, h) = thumb_size(th.width, th.height);
-            content = content.push(media_box(previews.get(&th.url), w, h, open));
+            let open = Message::OpenViewer(Box::new(media::link_image(&th.url, th.width, th.height)));
+            content = content.push(media_box(previews.get(&th.url), w, h, Some(open)));
         }
     }
     let bar = card.color.map_or_else(pal::border, |c| {

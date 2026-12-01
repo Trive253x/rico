@@ -54,7 +54,8 @@ fn member_list_and_user_card_in_the_demo() {
     // Mention: into the message being written, the card closes.
     gui.composer = "hi".into();
     let _ = gui.update(Message::MentionUser("902".into()));
-    assert_eq!(gui.composer, "hi <@902> ");
+    assert!(gui.composer.starts_with("hi @Marco"), "{}", gui.composer);
+    assert_eq!(gui.chosen.apply(&gui.composer), "hi <@902> ");
     assert!(gui.profile.is_none());
 
     // Moderation in our server: kick and ban wait for a confirmation.
@@ -1937,7 +1938,23 @@ fn cards_and_spoilers_in_the_demo() {
     assert_eq!(c.fields.len(), 4);
     assert_eq!(c.color, Some(0x57_F2_87));
     let page = list.iter().find(|m| m.id == "61003").unwrap();
-    assert!(media::embed_card(&page.embeds[0]).unwrap().thumbnail.is_some());
+    let thumb = media::embed_card(&page.embeds[0]).unwrap().thumbnail.unwrap();
+    // A link's picture opens full screen like an attachment (in the demo
+    // it is made here, nothing is downloaded, not even when saving).
+    let a = media::link_image(&thumb.url, thumb.width, thumb.height);
+    assert!(a.is_image());
+    let _ = gui.update(Message::OpenViewer(Box::new(a)));
+    assert!(matches!(
+        gui.viewer.as_ref().map(|v| &v.image),
+        Some(Preview::Ready(_))
+    ));
+    let _ = gui.view();
+    let _ = gui.update(Message::SaveAttachment);
+    assert!(matches!(
+        gui.viewer.as_ref().map(|v| &v.save),
+        Some(SaveState::Idle)
+    ));
+    let _ = gui.update(Message::CloseViewer);
     // The spoilers: hidden until clicked, then shown (and kept).
     let key = chat::Spoilers::new("61004", "t", &gui.revealed).key(0);
     assert!(chat::Spoilers::new("61004", "t", &gui.revealed).hidden(0));
@@ -1981,4 +1998,50 @@ fn links_are_opened_only_after_asking() {
     let _ = gui.update(Message::OpenLink("https://example.com/".into()));
     let _ = gui.update(Message::ConfirmLink(true));
     assert!(gui.link_prompt.is_none());
+}
+
+#[test]
+fn tagging_people_and_roles_with_at() {
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    // `@` alone opens the list; the start of a name narrows it.
+    let _ = gui.update(Message::ComposerChanged("@".into()));
+    assert!(gui.mention.as_ref().is_some_and(|p| !p.items.is_empty()));
+    let _ = gui.update(Message::ComposerChanged("hi @mar".into()));
+    let _ = gui.view();
+    let p = gui.mention.as_ref().unwrap();
+    assert_eq!(p.items[0].name, "Marco (ops)");
+    // Enter chooses (it does not send): the box shows the name.
+    let _ = gui.update(Message::Send);
+    assert_eq!(gui.composer, "hi @Marco (ops) ");
+    assert!(gui.mention.is_none());
+    // A role, chosen with the arrows and Tab.
+    let _ = gui.update(Message::ComposerChanged("hi @Marco (ops) and @c".into()));
+    let n = gui.mention.as_ref().unwrap().items.len();
+    let role = gui
+        .mention
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .position(|c| c.token() == "<@&6>")
+        .unwrap();
+    for _ in 0..role {
+        let _ = gui.update(Message::MentionMove(1));
+    }
+    let _ = gui.update(Message::MentionMove(n as i32)); // goes round
+    let _ = gui.update(Message::MentionChooseSelected);
+    assert_eq!(gui.composer, "hi @Marco (ops) and @Contributor ");
+    // Sent with Discord's tags.
+    let _ = gui.update(Message::Send);
+    let last = gui.store.messages["1001"].last().unwrap();
+    assert_eq!(last.content, "hi <@902> and <@&6>");
+    assert!(gui.composer.is_empty());
+    // Esc closes the list; a name typed by hand stays text.
+    let _ = gui.update(Message::ComposerChanged("@Marco".into()));
+    let _ = gui.update(Message::MentionClose);
+    assert!(gui.mention.is_none());
+    let _ = gui.update(Message::ComposerChanged("@Marco (ops) ".into()));
+    let _ = gui.update(Message::Send);
+    assert_eq!(gui.store.messages["1001"].last().unwrap().content, "@Marco (ops)");
 }
