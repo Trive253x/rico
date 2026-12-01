@@ -4,7 +4,7 @@ Every implementation changes the version (see AGENTS.md, rule 7): a new
 feature bumps the minor number (0.2.0 → 0.3.0), a fix or improvement the
 patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
-## 0.20.0 — unreleased
+## 0.20.0 — 2026-12-01
 
 - **Fix: attachments that are not shown as a picture can be opened** (PDFs,
   archives, videos, and images when "Show images" is off or the preview
