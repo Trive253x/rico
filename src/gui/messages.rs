@@ -902,13 +902,11 @@ impl Gui {
                     ));
                 }
             },
-            Message::ComposerEscape => {
-                if self.confirm_delete.take().is_none() {
-                    if self.editing.is_some() {
-                        self.cancel_edit();
-                    } else {
-                        self.replying = None;
-                    }
+            Message::ComposerEscape if self.confirm_delete.take().is_none() => {
+                if self.editing.is_some() {
+                    self.cancel_edit();
+                } else {
+                    self.replying = None;
                 }
             }
             Message::React {
@@ -962,10 +960,8 @@ impl Gui {
                     Err(e) => self.status = Some((e, true)),
                 }
             }
-            Message::RemoveFile(i) => {
-                if i < self.pending_files.len() {
-                    self.pending_files.remove(i);
-                }
+            Message::RemoveFile(i) if i < self.pending_files.len() => {
+                self.pending_files.remove(i);
             }
             Message::ClearFiles => self.pending_files.clear(),
             Message::Scrolled(viewport) => {
@@ -987,16 +983,12 @@ impl Gui {
                     scrollable::AbsoluteOffset { x: 0.0, y },
                 );
             }
-            Message::EndHighlight(id) => {
-                if self.highlight.as_deref() == Some(id.as_str()) {
-                    self.highlight = None;
-                }
+            Message::EndHighlight(id) if self.highlight.as_deref() == Some(id.as_str()) => {
+                self.highlight = None;
             }
             Message::HoverStart(id) => self.hovered = Some(id),
-            Message::HoverEnd(id) => {
-                if self.hovered.as_deref() == Some(id.as_str()) {
-                    self.hovered = None;
-                }
+            Message::HoverEnd(id) if self.hovered.as_deref() == Some(id.as_str()) => {
+                self.hovered = None;
             }
             Message::NotificationClicked(channel_id) => return self.open_from_notification(channel_id),
             Message::AckDue(channel_id) => {

@@ -603,15 +603,11 @@ impl Gui {
                     ));
                 }
             },
-            Message::OpenStatusMenu => {
-                if self.screen == Screen::Main {
-                    self.status_menu = Some(presence::Menu::new(self.store.my_status.as_ref(), now_ms()));
-                }
+            Message::OpenStatusMenu if self.screen == Screen::Main => {
+                self.status_menu = Some(presence::Menu::new(self.store.my_status.as_ref(), now_ms()));
             }
-            Message::CloseStatusMenu => {
-                if !self.status_menu.as_ref().is_some_and(|m| m.saving) {
-                    self.status_menu = None;
-                }
+            Message::CloseStatusMenu if !self.status_menu.as_ref().is_some_and(|m| m.saving) => {
+                self.status_menu = None;
             }
             Message::StatusEdit(edit) => {
                 if let Some(m) = self.status_menu.as_mut() {
@@ -664,13 +660,13 @@ impl Gui {
                 self.role_view = None;
                 return self.open_profile(user_id, guild_id);
             }
-            Message::OpenRole { guild_id, role_id } => {
+            Message::OpenRole { guild_id, role_id }
+                if self.store.guild(&guild_id).is_some() && media::valid_id(&role_id) =>
+            {
                 // Only roles of a server we are in (the mention may be forged).
-                if self.store.guild(&guild_id).is_some() && media::valid_id(&role_id) {
-                    self.profile = None;
-                    self.role_view = Some(role::RoleView::new(&self.store, guild_id, role_id));
-                    return self.request_small_images();
-                }
+                self.profile = None;
+                self.role_view = Some(role::RoleView::new(&self.store, guild_id, role_id));
+                return self.request_small_images();
             }
             Message::CloseRole => self.role_view = None,
             Message::RoleShowAll => {
@@ -724,40 +720,38 @@ impl Gui {
                 let pages = self.member_list_sub.as_ref().map_or(1, |(_, _, p)| p + 1);
                 return self.subscribe_member_list(pages);
             }
-            Message::MentionUser(user_id) => {
-                if crate::media::valid_id(&user_id) {
-                    if !self.composer.is_empty() && !self.composer.ends_with(' ') {
-                        self.composer.push(' ');
-                    }
-                    // `@name` in the box, Discord's tag when sending (as
-                    // when chosen from the `@` list).
-                    let guild = self
-                        .store
-                        .current
-                        .as_ref()
-                        .and_then(|c| self.store.channel_guild.get(c));
-                    let name = self
-                        .store
-                        .users
-                        .get(&user_id)
-                        .map(|u| self.store.name_in(guild.map(String::as_str), u));
-                    match name {
-                        Some(name) => {
-                            let c = crate::store::Candidate {
-                                tagged: crate::store::Tagged::User(user_id),
-                                name,
-                                detail: String::new(),
-                            };
-                            let _ = write!(self.composer, "{} ", c.written());
-                            self.chosen.add(&c);
-                        }
-                        None => {
-                            let _ = write!(self.composer, "<@{user_id}> ");
-                        }
-                    }
-                    self.profile = None;
-                    return iced::widget::operation::focus(composer_id());
+            Message::MentionUser(user_id) if crate::media::valid_id(&user_id) => {
+                if !self.composer.is_empty() && !self.composer.ends_with(' ') {
+                    self.composer.push(' ');
                 }
+                // `@name` in the box, Discord's tag when sending (as
+                // when chosen from the `@` list).
+                let guild = self
+                    .store
+                    .current
+                    .as_ref()
+                    .and_then(|c| self.store.channel_guild.get(c));
+                let name = self
+                    .store
+                    .users
+                    .get(&user_id)
+                    .map(|u| self.store.name_in(guild.map(String::as_str), u));
+                match name {
+                    Some(name) => {
+                        let c = crate::store::Candidate {
+                            tagged: crate::store::Tagged::User(user_id),
+                            name,
+                            detail: String::new(),
+                        };
+                        let _ = write!(self.composer, "{} ", c.written());
+                        self.chosen.add(&c);
+                    }
+                    None => {
+                        let _ = write!(self.composer, "<@{user_id}> ");
+                    }
+                }
+                self.profile = None;
+                return iced::widget::operation::focus(composer_id());
             }
             Message::CopyUserId(user_id) => {
                 self.status = Some((t("ID copied.", "ID copiato.").into(), false));

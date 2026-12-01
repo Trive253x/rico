@@ -588,10 +588,11 @@ pub(super) fn message_body<'a>(
                 .on_press(Message::RevealSpoiler(spoiler.key(0)))
                 .into()
         } else {
-            text(a.filename.clone())
-                .size(13)
-                .color(pal::accent())
-                .shaping(Shaping::Advanced)
+            // Opens the viewer, which offers the download (nothing is run or opened).
+            button(text(a.filename.clone()).size(13).shaping(Shaping::Advanced))
+                .padding(0)
+                .style(name_link)
+                .on_press(Message::OpenViewer(Box::new(a.clone())))
                 .into()
         };
         col = col.push(

@@ -27,21 +27,16 @@ impl Gui {
                     Err(e) => tracing::warn!("account settings unavailable: {e}"),
                 }
             }
-            Message::ToggleFolder(id) => {
-                if !self.open_folders.remove(&id) {
-                    self.open_folders.insert(id);
-                }
+            // The guard closes an open folder; only a closed one reaches the body.
+            Message::ToggleFolder(id) if !self.open_folders.remove(&id) => {
+                self.open_folders.insert(id);
             }
-            Message::OpenFolderEditor => {
-                if self.screen == Screen::Main && self.folder_editor.is_none() {
-                    self.picker = None;
-                    self.folder_editor = Some(folders::Editor::new(&self.store));
-                }
+            Message::OpenFolderEditor if self.screen == Screen::Main && self.folder_editor.is_none() => {
+                self.picker = None;
+                self.folder_editor = Some(folders::Editor::new(&self.store));
             }
-            Message::CloseFolderEditor => {
-                if !self.folder_editor.as_ref().is_some_and(|e| e.saving) {
-                    self.folder_editor = None;
-                }
+            Message::CloseFolderEditor if !self.folder_editor.as_ref().is_some_and(|e| e.saving) => {
+                self.folder_editor = None;
             }
             Message::FolderEdit(edit) => {
                 if let Some(e) = self.folder_editor.as_mut().filter(|e| !e.saving) {
@@ -79,12 +74,10 @@ impl Gui {
                     Err(err) => e.error = Some(tf!("Not saved: {err}", "Non salvate: {err}")),
                 }
             }
-            Message::OpenSettings => {
-                if self.screen == Screen::Main && self.settings_panel.is_none() {
-                    self.picker = None;
-                    self.settings_panel = Some(settings::Panel::new());
-                    return settings::list_devices();
-                }
+            Message::OpenSettings if self.screen == Screen::Main && self.settings_panel.is_none() => {
+                self.picker = None;
+                self.settings_panel = Some(settings::Panel::new());
+                return settings::list_devices();
             }
             Message::CloseSettings => self.settings_panel = None,
             Message::ChoosePushToTalkKey(on) => {
@@ -128,21 +121,17 @@ impl Gui {
             }
             Message::SaveSettings => return self.save_settings(),
             Message::SaveFailed(Some(e)) => self.status = Some((e, true)),
-            Message::RefreshAudioDevices => {
-                if self.settings_panel.is_some() {
-                    return settings::list_devices();
-                }
+            Message::RefreshAudioDevices if self.settings_panel.is_some() => {
+                return settings::list_devices();
             }
             Message::AudioDevices { inputs, outputs } => {
                 if let Some(p) = &mut self.settings_panel {
                     p.set_devices(inputs, outputs);
                 }
             }
-            Message::SystemTheme(dark) => {
-                if dark != self.system_dark {
-                    self.system_dark = dark;
-                    self.apply_look();
-                }
+            Message::SystemTheme(dark) if dark != self.system_dark => {
+                self.system_dark = dark;
+                self.apply_look();
             }
             Message::ToggleLanguage => {
                 let next = match i18n::lang() {

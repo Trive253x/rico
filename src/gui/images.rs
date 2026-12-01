@@ -429,7 +429,10 @@ impl Gui {
             });
             return Task::none();
         }
-        let url = media::viewer_url(&attachment);
+        // Only images are shown (and only with images on); any other file (PDF, video,
+        // archive) only offers the download.
+        let url =
+            media::viewer_url(&attachment).filter(|_| attachment.is_image() && self.settings.show_images);
         self.viewer = Some(ImageViewer {
             attachment,
             url: url.clone(),
@@ -557,6 +560,12 @@ impl Gui {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into(),
+            (Preview::Failed, _) if !a.is_image() => text(t(
+                "No preview for this file: you can download it.",
+                "Nessuna anteprima per questo file: puoi scaricarlo.",
+            ))
+            .color(pal::muted())
+            .into(),
             (Preview::Failed, _) => text(t(
                 "Image unavailable: you can still download it.",
                 "Immagine non disponibile: puoi comunque scaricarla.",
