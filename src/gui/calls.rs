@@ -687,18 +687,17 @@ impl Gui {
                 self.stream_view = Some(stream::StreamView::new(s));
                 return self.fetch_stream_preview();
             }
-            Message::RefreshStreamPreview => {
+            Message::RefreshStreamPreview
                 if self
                     .stream_view
                     .as_ref()
-                    .is_some_and(stream::StreamView::can_refresh)
-                {
-                    if let Some(v) = &mut self.stream_view {
-                        v.state = stream::PreviewState::Loading;
-                        v.asked = std::time::Instant::now();
-                    }
-                    return self.fetch_stream_preview();
+                    .is_some_and(stream::StreamView::can_refresh) =>
+            {
+                if let Some(v) = &mut self.stream_view {
+                    v.state = stream::PreviewState::Loading;
+                    v.asked = std::time::Instant::now();
                 }
+                return self.fetch_stream_preview();
             }
             Message::StreamPreviewLoaded { stream, result } => {
                 let state = match result {
@@ -773,10 +772,8 @@ impl Gui {
                     w.hide_if_idle(std::time::Instant::now());
                 }
             }
-            Message::ToggleFullscreen => {
-                if self.watch.is_some() {
-                    return self.set_fullscreen(!self.fullscreen);
-                }
+            Message::ToggleFullscreen if self.watch.is_some() => {
+                return self.set_fullscreen(!self.fullscreen);
             }
             Message::VideoPressed => {
                 let now = std::time::Instant::now();
@@ -838,11 +835,9 @@ impl Gui {
             Message::StartGoLive => self.start_golive(),
             Message::StopGoLive => self.stop_golive(None),
             Message::GoLiveVoice(ev) => self.on_golive_voice(ev),
-            Message::PushToTalk(held) => {
-                if self.push_to_talk_key().is_some() {
-                    if let Some(h) = self.voice.as_ref().and_then(|v| v.handle.as_ref()) {
-                        h.push_to_talk(held);
-                    }
+            Message::PushToTalk(held) if self.push_to_talk_key().is_some() => {
+                if let Some(h) = self.voice.as_ref().and_then(|v| v.handle.as_ref()) {
+                    h.push_to_talk(held);
                 }
             }
             Message::CloseVerification => self.verification = None,
