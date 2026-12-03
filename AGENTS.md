@@ -86,7 +86,20 @@ Prima di modificare il codice leggi:
       indicando versione, cosa contiene e l'esito della CI locale, e passare
       `-Confirmed` solo dopo il suo sì per quella specifica pubblicazione.
 
+11. **Build pulite.** Prima di ogni nuova build (CI locale, release,
+    pacchetti Linux, prove in demo) cancellare sempre la build precedente:
+    le cartelle prodotte da `cargo` (`target/debug`, `target/release`,
+    `target/<target>/…`, `target/ci-local`, `target/packages`) e i file
+    lasciati dalle build precedenti (installer, pacchetti `.deb`/`.rpm`,
+    copie per il caricamento, bundle git), sul PC e nelle sessioni cloud.
+    `cargo clean` va bene solo se in `target` non c'è altro da tenere: i file
+    che non sono build (backup delle impostazioni, log di diagnosi, patch) non
+    si cancellano senza chiedere al proprietario. Una build da zero richiede
+    più tempo; è voluto, per non accumulare decine di GB (il 2026-12-03
+    `target` sul PC era arrivato a 91 GB).
+
 <!-- MODIFICA: altre regole (es. cosa chiedere prima di fare, limiti di tempo, budget) -->
+
 ## Sicurezza e privacy — requisiti obbligatori
 
 La sicurezza è un requisito di accettazione di ogni modifica e prevale su
