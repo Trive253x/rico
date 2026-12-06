@@ -86,7 +86,20 @@ Prima di modificare il codice leggi:
       indicando versione, cosa contiene e l'esito della CI locale, e passare
       `-Confirmed` solo dopo il suo sì per quella specifica pubblicazione.
 
+11. **Build pulite.** Prima di ogni nuova build (CI locale, release,
+    pacchetti Linux, prove in demo) cancellare sempre la build precedente:
+    le cartelle prodotte da `cargo` (`target/debug`, `target/release`,
+    `target/<target>/…`, `target/ci-local`, `target/packages`) e i file
+    lasciati dalle build precedenti (installer, pacchetti `.deb`/`.rpm`,
+    copie per il caricamento, bundle git), sul PC e nelle sessioni cloud.
+    `cargo clean` va bene solo se in `target` non c'è altro da tenere: i file
+    che non sono build (backup delle impostazioni, log di diagnosi, patch) non
+    si cancellano senza chiedere al proprietario. Una build da zero richiede
+    più tempo; è voluto, per non accumulare decine di GB (il 2026-12-03
+    `target` sul PC era arrivato a 91 GB).
+
 <!-- MODIFICA: altre regole (es. cosa chiedere prima di fare, limiti di tempo, budget) -->
+
 ## Sicurezza e privacy — requisiti obbligatori
 
 La sicurezza è un requisito di accettazione di ogni modifica e prevale su
@@ -296,7 +309,11 @@ togliere la protezione.
 - Lingua: inglese per commenti, messaggi all'utente, nomi dei test, commit e
   documentazione.
 - Commit: titolo breve al presente ("Aggiunge…" o descrittivo), poi un elenco
-  di cosa cambia e perché.
+  di cosa cambia e perché. Niente attribuzioni agli assistenti (scelta del
+  proprietario, 2026-12-06): nei commit nessuna riga `Co-Authored-By`,
+  `Claude-Session` o simili, nelle pull request nessun "Generated with…" o
+  link alla sessione. Vale dai commit nuovi: la storia già pubblicata non si
+  riscrive (regola 4).
 - Codice: `rustfmt.toml` (righe da 110); modelli dati tolleranti
   (`#[serde(default)]`, solo dove il valore predefinito non concede permessi
   e non indebolisce la sicurezza); rete separata dall'interfaccia; download
