@@ -309,7 +309,11 @@ togliere la protezione.
 - Lingua: inglese per commenti, messaggi all'utente, nomi dei test, commit e
   documentazione.
 - Commit: titolo breve al presente ("Aggiunge…" o descrittivo), poi un elenco
-  di cosa cambia e perché.
+  di cosa cambia e perché. Niente attribuzioni agli assistenti (scelta del
+  proprietario, 2026-12-06): nei commit nessuna riga `Co-Authored-By`,
+  `Claude-Session` o simili, nelle pull request nessun "Generated with…" o
+  link alla sessione. Vale dai commit nuovi: la storia già pubblicata non si
+  riscrive (regola 4).
 - Codice: `rustfmt.toml` (righe da 110); modelli dati tolleranti
   (`#[serde(default)]`, solo dove il valore predefinito non concede permessi
   e non indebolisce la sicurezza); rete separata dall'interfaccia; download
