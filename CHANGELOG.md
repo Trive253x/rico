@@ -13,6 +13,16 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
   open, Enter and Tab still choose and the arrows move in the list; Esc no
   longer takes the cursor out of the field.
 
+## 0.20.1 — unreleased
+
+- **Security fix: `serde_json` 1.0.157** (from 1.0.154). It fixes
+  RUSTSEC-2026-0650, where parsing a crafted JSON document could exhaust the
+  stack and close Rico, and RUSTSEC-2026-0649 (a `RawValue` read from a map
+  skipped validation). Rico parses everything Discord sends with it.
+- `deny.toml`: the NCSA licence is allowed (`libfuzzer-sys`, through iced →
+  image → rav1e; newer cargo-deny versions reject it otherwise), with the
+  owner's approval.
+
 ## 0.20.0 — 2026-12-01
 
 - **Fix: attachments that are not shown as a picture can be opened** (PDFs,

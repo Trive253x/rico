@@ -24,6 +24,10 @@ allow = [
     "Unicode-DFS-2016",
     "CDLA-Permissive-2.0",
     "Ubuntu-font-1.0",
+    # NCSA (University of Illinois/NCSA, permissiva come MIT/BSD): libfuzzer-sys,
+    # che arriva da iced → image → rav1e. Le versioni nuove di cargo-deny la
+    # segnalano. Approvata dal proprietario il 2026-12-07.
+    "NCSA",
 ]
 confidence-threshold = 0.8
 
