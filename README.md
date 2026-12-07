@@ -37,7 +37,7 @@ in the top bar or on the login screen, or `--lang it`).
 | Gateway: identify, heartbeat, resume, reconnection with backoff, `zlib-stream` | ✅ |
 | Servers, categories, text channels, direct messages, unread | ✅ |
 | History, loading older messages | ✅ |
-| Real-time messages, edits, deletions, sending | ✅ |
+| Real-time messages, edits, deletions, sending; messages on several lines (Shift+Enter) | ✅ |
 | Readable mentions (role names; a click shows the person or the role's members), channels and timestamps; replies, reactions, "is typing…" | ✅ |
 | Tagging people and roles with `@` while writing: a list as on Discord (arrows, Enter or Tab, Esc) | ✅ from 0.20.0 |
 | Previews of attached images and of pictures from links, full-screen view with zoom, saving; any other attached file opens with a Download button | ✅ |
@@ -252,6 +252,8 @@ In the GUI:
 
 - click a **photo** to open it large (mouse wheel to zoom, Esc to close) and
   save it to the Downloads folder;
+- in the message field **Enter** sends and **Shift+Enter** starts a new
+  line; the field grows with the text up to about ten lines, then scrolls;
 - **GIF** and **emoji** buttons (the two icons next to the message field): click a GIF to send
   it, click an emoji to insert it; server emojis can also be typed as
   `:name:`. The GIF picker shows only the titles until you turn on its

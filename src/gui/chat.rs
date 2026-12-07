@@ -153,12 +153,17 @@ impl Gui {
                     tooltip::Position::Top,
                 )
                 .style(style::tooltip),
-                text_input(&placeholder, &self.composer)
+                text_editor(&self.composer_editor)
                     .id(composer_id())
-                    .on_input(Message::ComposerChanged)
-                    .on_submit(Message::Send)
+                    .placeholder(placeholder)
+                    .on_action(Message::ComposerAction)
+                    .key_binding(compose::key_binding(
+                        self.mention.as_ref().is_some_and(|p| !p.items.is_empty())
+                    ))
+                    .height(Length::Shrink)
+                    .max_height(compose::MAX_HEIGHT)
                     .padding(11)
-                    .style(input),
+                    .style(style::editor),
                 self.picker_button(&icons::GIF, picker::Tab::Gif, "GIF"),
                 self.picker_button(&icons::SMILE, picker::Tab::Emoji, "Emoji"),
                 button(text(send_label).font(SEMIBOLD))

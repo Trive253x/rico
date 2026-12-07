@@ -2060,3 +2060,77 @@ fn tagging_people_and_roles_with_at() {
     let _ = gui.update(Message::Send);
     assert_eq!(gui.store.messages["1001"].last().unwrap().content, "@Marco (ops)");
 }
+
+#[test]
+fn message_box_takes_several_lines() {
+    use iced::widget::text_editor::{Action, Edit};
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let type_text = |gui: &mut Gui, s: &str| {
+        for c in s.chars() {
+            let edit = if c == '\n' { Edit::Enter } else { Edit::Insert(c) };
+            let _ = gui.update(Message::ComposerAction(Action::Edit(edit)));
+        }
+    };
+    // Shift+Enter (Edit::Enter in the box) starts a new line.
+    type_text(&mut gui, "first line\nsecond");
+    assert_eq!(gui.composer, "first line\nsecond");
+    let _ = gui.view();
+    // Enter sends the whole text, lines included.
+    let _ = gui.update(Message::Send);
+    assert_eq!(
+        gui.store.messages["1001"].last().unwrap().content,
+        "first line\nsecond"
+    );
+    assert!(gui.composer.is_empty());
+    assert_eq!(gui.composer_editor.text(), "");
+    // A name chosen in the `@` list reaches the box, cursor at the end.
+    type_text(&mut gui, "hi @mar");
+    assert!(gui.mention.is_some());
+    let _ = gui.update(Message::Send);
+    assert_eq!(gui.composer, "hi @Marco (ops) ");
+    assert_eq!(gui.composer_editor.text(), "hi @Marco (ops) ");
+    type_text(&mut gui, "!");
+    assert_eq!(gui.composer, "hi @Marco (ops) !");
+    // Moving the cursor changes nothing.
+    let _ = gui.update(Message::ComposerAction(Action::Move(
+        iced::widget::text_editor::Motion::Home,
+    )));
+    assert_eq!(gui.composer, "hi @Marco (ops) !");
+}
+
+#[test]
+fn message_box_keys() {
+    use iced::keyboard::{key, Key, Modifiers};
+    use iced::widget::text_editor::{Binding, KeyPress, Status};
+    let press = |named: key::Named, modifiers: Modifiers| KeyPress {
+        key: Key::Named(named),
+        modified_key: Key::Named(named),
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        modifiers,
+        text: None,
+        status: Status::Focused { is_hovered: false },
+    };
+    let keys = compose::key_binding(false);
+    assert!(matches!(
+        keys(press(key::Named::Enter, Modifiers::empty())),
+        Some(Binding::Custom(Message::Send))
+    ));
+    assert!(matches!(
+        keys(press(key::Named::Enter, Modifiers::SHIFT)),
+        Some(Binding::Enter)
+    ));
+    assert!(keys(press(key::Named::Escape, Modifiers::empty())).is_none());
+    assert!(matches!(
+        keys(press(key::Named::ArrowUp, Modifiers::empty())),
+        Some(Binding::Move(_))
+    ));
+    // With the `@` list open the arrows and Tab belong to the list.
+    let keys = compose::key_binding(true);
+    assert!(keys(press(key::Named::ArrowUp, Modifiers::empty())).is_none());
+    assert!(keys(press(key::Named::Tab, Modifiers::empty())).is_none());
+    assert!(matches!(
+        keys(press(key::Named::Enter, Modifiers::empty())),
+        Some(Binding::Custom(Message::Send))
+    ));
+}

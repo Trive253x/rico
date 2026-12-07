@@ -57,7 +57,7 @@ use iced::widget::image as img;
 use iced::widget::text::Shaping;
 use iced::widget::{
     button, container, mouse_area, opaque, qr_code, rich_text, row, scrollable, space, span, stack, text,
-    text_input, tooltip, Column, Row, Space,
+    text_editor, text_input, tooltip, Column, Row, Space,
 };
 use iced::{event, keyboard, mouse, window, ContentFit, Element, Length, Padding, Size, Subscription, Task};
 
@@ -353,6 +353,8 @@ pub enum Message {
         result: Result<Vec<DMessage>, String>,
     },
     ComposerChanged(String),
+    /// Typing, moving or selecting in the message box.
+    ComposerAction(text_editor::Action),
     /// The `@` list: choose a row, the selected row, move, close.
     MentionChoose(usize),
     MentionChooseSelected,
@@ -708,6 +710,12 @@ pub struct Gui {
     /// Selected server (`None` = direct messages).
     guild: Option<usize>,
     composer: String,
+    /// The message box's editor (several lines); `composer` is its text,
+    /// which the rest of the code reads and changes.
+    composer_editor: text_editor::Content,
+    /// The text last put in the editor, to see when `composer` was changed
+    /// elsewhere (a name chosen, a draft restored, sending).
+    composer_synced: String,
     /// The `@` list open above the message box.
     mention: Option<mention::Picker>,
     /// Names chosen from that list in the current draft.
@@ -848,6 +856,8 @@ impl Gui {
             store: Store::default(),
             guild: None,
             composer: String::new(),
+            composer_editor: text_editor::Content::new(),
+            composer_synced: String::new(),
             mention: None,
             chosen: mention::Chosen::default(),
             member_searches: HashSet::new(),
@@ -1152,6 +1162,7 @@ impl Gui {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
+        self.sync_composer();
         self.sync_push_to_talk();
         // Full screen belongs to the stream window: back to a window when it
         // closes, whatever closed it (Esc, hang up, the stream ending…).
@@ -1160,6 +1171,18 @@ impl Gui {
             return Task::batch([task, window_mode(window::Mode::Windowed)]);
         }
         task
+    }
+
+    /// When the text was changed outside the editor (a name chosen from the
+    /// `@` list, an emoji, a draft restored, sending), the editor gets it,
+    /// with the cursor at the end.
+    fn sync_composer(&mut self) {
+        if self.composer != self.composer_synced {
+            self.composer_editor = text_editor::Content::with_text(&self.composer);
+            self.composer_editor
+                .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+            self.composer_synced.clone_from(&self.composer);
+        }
     }
 
     /// Sends each message to the handler of its area (`handle_login` in
@@ -1186,6 +1209,7 @@ impl Gui {
             | Message::Logout) => return self.handle_login(m),
             m @ (Message::History { .. }
             | Message::ComposerChanged(..)
+            | Message::ComposerAction(..)
             | Message::MentionChoose(..)
             | Message::MentionChooseSelected
             | Message::MentionMove(..)

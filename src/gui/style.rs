@@ -1,7 +1,7 @@
 //! GUI colours and styles: the "One Dark" theme, the same as the gpui mock-up.
 
 use iced::theme::Palette;
-use iced::widget::{button, container, scrollable, text_input};
+use iced::widget::{button, container, scrollable, text_editor, text_input};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use iced::{font, Background, Border, Color, Font, Shadow, Theme};
@@ -809,6 +809,21 @@ pub fn input(_: &Theme, status: text_input::Status) -> text_input::Style {
         background: Background::Color(pal::panel()),
         border: border(if focused { pal::accent() } else { pal::border() }, 1.0, 8.0),
         icon: pal::muted(),
+        placeholder: pal::muted(),
+        value: pal::text(),
+        selection: Color {
+            a: 0.35,
+            ..pal::accent()
+        },
+    }
+}
+
+/// The message box (several lines): the same look as the text fields.
+pub fn editor(_: &Theme, status: text_editor::Status) -> text_editor::Style {
+    let focused = matches!(status, text_editor::Status::Focused { .. });
+    text_editor::Style {
+        background: Background::Color(pal::panel()),
+        border: border(if focused { pal::accent() } else { pal::border() }, 1.0, 8.0),
         placeholder: pal::muted(),
         value: pal::text(),
         selection: Color {

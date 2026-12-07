@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use iced::alignment::Vertical;
+use iced::keyboard::{key::Named, Key};
 use iced::widget::text::Shaping;
+use iced::widget::text_editor::{Binding, KeyPress, Status};
 use iced::widget::{button, container, row, space, svg, text, tooltip, Row};
 use iced::{Element, Length};
 use tokio::io::AsyncReadExt;
@@ -56,6 +58,28 @@ impl std::fmt::Debug for PendingFile {
 }
 
 /// Bytes of the files already waiting.
+/// The message box grows with the text up to this height, then scrolls.
+pub const MAX_HEIGHT: f32 = 220.0;
+
+/// Keys in the message box, as on Discord: Enter sends (or chooses in the
+/// `@` list), Shift+Enter starts a new line. With the `@` list open, the
+/// arrows, Tab and Esc belong to the list (handled outside the box); Esc
+/// never takes the focus away from the box.
+pub fn key_binding(mention_open: bool) -> impl Fn(KeyPress) -> Option<Binding<Message>> {
+    move |press: KeyPress| {
+        if !matches!(press.status, Status::Focused { .. }) {
+            return None;
+        }
+        match press.key.as_ref() {
+            Key::Named(Named::Enter) if press.modifiers.shift() => Some(Binding::Enter),
+            Key::Named(Named::Enter) => Some(Binding::Custom(Message::Send)),
+            Key::Named(Named::Escape) => None,
+            Key::Named(Named::ArrowUp | Named::ArrowDown | Named::Tab) if mention_open => None,
+            _ => Binding::from_key_press(press),
+        }
+    }
+}
+
 pub fn pending_bytes(files: &[PendingFile]) -> u64 {
     files.iter().map(|f| f.bytes.len() as u64).sum()
 }
