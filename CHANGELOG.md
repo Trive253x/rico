@@ -4,7 +4,7 @@ Every implementation changes the version (see AGENTS.md, rule 7): a new
 feature bumps the minor number (0.2.0 → 0.3.0), a fix or improvement the
 patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
-## 0.20.1 — unreleased
+## 0.20.1 — 2026-12-07
 
 - **Security fix: `serde_json` 1.0.157** (from 1.0.154). It fixes
   RUSTSEC-2026-0650, where parsing a crafted JSON document could exhaust the
