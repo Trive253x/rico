@@ -804,6 +804,17 @@ impl Gui {
                     ));
                 }
             },
+            Message::ComposerAction(action) => {
+                let edit = action.is_edit();
+                self.composer_editor.perform(action);
+                if !edit {
+                    return Task::none();
+                }
+                // Windows line ends become "\n", as Discord stores them.
+                let text = self.composer_editor.text().replace("\r\n", "\n");
+                self.composer_synced.clone_from(&text);
+                return self.update(Message::ComposerChanged(text));
+            }
             Message::ComposerChanged(s) => {
                 self.composer = s;
                 if self.composer.is_empty() {

@@ -4,6 +4,15 @@ Every implementation changes the version (see AGENTS.md, rule 7): a new
 feature bumps the minor number (0.2.0 → 0.3.0), a fix or improvement the
 patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
+## 0.21.0 — unreleased
+
+- **Messages on several lines** (#107, reported by laurantoce): in the
+  message field Enter sends and Shift+Enter starts a new line, as on
+  Discord. Long text wraps instead of running off to the right, and the
+  field grows with it up to about ten lines, then scrolls. With the `@` list
+  open, Enter and Tab still choose and the arrows move in the list; Esc no
+  longer takes the cursor out of the field.
+
 ## 0.20.1 — 2026-12-07
 
 - **Security fix: `serde_json` 1.0.157** (from 1.0.154). It fixes
