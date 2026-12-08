@@ -13,7 +13,7 @@ patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
   open, Enter and Tab still choose and the arrows move in the list; Esc no
   longer takes the cursor out of the field.
 
-## 0.20.1 — unreleased
+## 0.20.1 — 2026-12-07
 
 - **Security fix: `serde_json` 1.0.157** (from 1.0.154). It fixes
   RUSTSEC-2026-0650, where parsing a crafted JSON document could exhaust the
