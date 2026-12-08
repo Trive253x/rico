@@ -224,6 +224,8 @@ if ($Publish) {
         $ok = $false
     } else {
         # Release notes: this version's CHANGELOG section, the checksum, the warnings.
+        # The section may still read "## <version> - unreleased": the notes carry
+        # the publish date, and the next cycle's first PR dates the CHANGELOG.
         # CHANGELOG.md is UTF-8: Windows PowerShell would read it as ANSI.
         [string[]]$lines = Get-Content -Encoding UTF8 CHANGELOG.md
         $start = [array]::FindIndex($lines, [Predicate[string]] { param($l) $l -like "## $version*" })
@@ -245,7 +247,7 @@ if ($Publish) {
             ''
             "Video from Go Live streams is decoded with OpenH264 built from source: Cisco's H.264 patent licence does not cover it (see README)."
             ''
-            "### Changes in $version"
+            "### Changes in $version ($(Get-Date -Format 'yyyy-MM-dd'))"
         ) + $section
         # UTF-8 without a byte order mark (it would show up in the notes).
         [System.IO.File]::WriteAllLines($notes, $body, $utf8)

@@ -1,8 +1,11 @@
 # Changelog
 
-Every implementation changes the version (see AGENTS.md, rule 7): a new
-feature bumps the minor number (0.2.0 → 0.3.0), a fix or improvement the
-patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
+The version changes once per release cycle (see AGENTS.md, rule 7): the
+first pull request after a release bumps it, a new feature the minor number
+(0.2.0 → 0.3.0), a fix or improvement the patch number (0.2.0 → 0.2.1). The
+next pull requests add their entries to the same "unreleased" section, which
+gets its date from the first pull request of the following cycle. Numbers in
+brackets are pull requests.
 
 ## 0.21.0 — unreleased
 
