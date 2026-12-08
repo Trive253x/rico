@@ -37,11 +37,19 @@ Prima di modificare il codice leggi:
    una prova in demo (meglio con uno screenshot).
 6. **Dipendenze nuove**: solo se servono davvero; aggiorna `Cargo.lock` e
    controlla che le licenze passino `cargo deny`.
-7. **Versione a ogni implementazione.** Ogni pull request che aggiunge o
-   cambia qualcosa per l'utente aumenta la versione in `Cargo.toml`: nuova
-   funzione → `0.MINORE.0` (0.2.0 → 0.3.0), correzione o miglioramento →
-   `0.x.PATCH` (0.2.0 → 0.2.1). Nella stessa pull request: `Cargo.lock`
-   aggiornato e una voce in `CHANGELOG.md`. L'installer prende la versione da
+7. **Versione una volta per ciclo di release.** La prima pull request dopo
+   una release che aggiunge o cambia qualcosa per l'utente aumenta la
+   versione in `Cargo.toml`: nuova funzione → `0.MINORE.0` (0.2.0 → 0.3.0),
+   correzione o miglioramento → `0.x.PATCH` (0.2.0 → 0.2.1). Nella stessa
+   pull request: `Cargo.lock` aggiornato, una nuova sezione
+   `## <versione> — unreleased` in `CHANGELOG.md` con la sua voce, e la data
+   di pubblicazione al posto di "unreleased" nella sezione della release
+   precedente. Le pull request successive dello stesso ciclo non toccano la
+   versione e aggiungono la loro voce alla sezione "unreleased"; se una di
+   loro porta una nuova funzione in un ciclo partito come correzione, alza
+   la versione a `0.MINORE.0` e rinomina la sezione. Nessuna pull request
+   apposta per datare il CHANGELOG: la data della release la scrive lo
+   script di pubblicazione nelle note. L'installer prende la versione da
    `Cargo.toml` (`scripts\ci-local.ps1` la passa a Inno Setup da solo).
 8. **README e CHANGELOG a ogni correzione.** Per ogni correzione o
    implementazione controllare se `README.md` va aggiornato (tabella "Current
@@ -79,9 +87,11 @@ Prima di modificare il codice leggi:
       proprietario chiede una candidate (`v0.x.PATCH-rc.N`), con
       `-Publish -Candidate -Confirmed`;
     - **release di funzionalità** (`0.MINORE.0`, e ogni `MAJOR` dal 1.0):
-      prima una o più candidate (`v0.X.0-rc.N`, pre-release, con
-      `-Publish -Candidate -Confirmed`), poi la release finale
-      (`-Publish -Confirmed`). **Ogni nuova candidate e la release finale
+      prima una sola candidate (`v0.X.0-rc.1`, pre-release, con
+      `-Publish -Candidate -Confirmed`), poi, dopo qualche giorno d'uso, la
+      release finale (`-Publish -Confirmed`). Altre candidate (`rc.2`, …)
+      solo per correzioni importanti trovate provando la prima (voce,
+      cifratura, crash); le correzioni minori vanno nella finale. **Ogni nuova candidate e la release finale
       vanno confermate dal proprietario prima di pubblicarle**: chiedere
       indicando versione, cosa contiene e l'esito della CI locale, e passare
       `-Confirmed` solo dopo il suo sì per quella specifica pubblicazione.

@@ -102,9 +102,17 @@ powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1 -Publish -Candidat
 powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1 -Publish -Confirmed            # feature release (v0.X.0)
 ```
 
-Feature releases (`0.X.0`, and every major from 1.0) go out as candidates
-first; each candidate and the final release are published only after the
-owner confirmed them (`-Confirmed`, see AGENTS.md rule 10).
+Feature releases (`0.X.0`, and every major from 1.0) go out as one
+candidate first (`rc.1`), then the final release after a few days of use;
+another candidate only for an important fix (voice, encryption, crashes).
+Each candidate and the final release are published only after the owner
+confirmed them (`-Confirmed`, see AGENTS.md rule 10).
+
+The version goes up once per release cycle, in the first pull request after
+a release (AGENTS.md rule 7). Publishing does not need the CHANGELOG dated
+first: its section may still read "unreleased", the release notes carry the
+publish date, and the next cycle's first pull request writes the date into
+the CHANGELOG.
 
 | Step | What |
 |---|---|
