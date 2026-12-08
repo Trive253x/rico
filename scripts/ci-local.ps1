@@ -16,7 +16,8 @@
 #      .github/scripts/security_report.py, so the same findings fail here as
 #      on GitHub (report in target\ci-local\security-report.md);
 #   3. installer: Inno Setup with the version from Cargo.toml;
-#   4. -Publish, only from a clean `main` equal to origin/main: tag and
+#   4. -Publish, only from a clean `main` (or `release/<x.y>`, fixes only)
+#      equal to its origin branch: tag and
 #      GitHub release with the installer, its SHA-256 and the CHANGELOG
 #      section. A feature version (x.y.0) is published only with -Confirmed,
 #      which is passed only after the owner confirmed that candidate (or the
@@ -197,22 +198,31 @@ if ($ok) {
 # 4. Release
 if ($Publish) {
     $feature = $version -match '^\d+\.\d+\.0$'
+    # A fix for the newest published minor version, when main has moved on to
+    # the next one: from release/<major>.<minor>, cut from its last tag.
+    $maintenance = 'release/' + ($version -replace '\.\d+$', '')
     $tag = "v$version"
     $why = $null
     $gh = Find-Tool @('gh', "$env:ProgramFiles\GitHub CLI\gh.exe")
     if (-not $ok) { $why = 'earlier steps failed' }
     elseif ($Candidate -and -not $Confirmed) { $why = 'a candidate is published only after the owner asked for it (-Confirmed)' }
     elseif ($feature -and -not $Confirmed) { $why = "$version is a feature release: publish only after the owner confirmed it (-Confirmed)" }
-    elseif ($branch -ne 'main') { $why = "on branch $branch, releases come only from main" }
+    elseif ($branch -ne 'main' -and $branch -ne $maintenance) { $why = "on branch $branch, releases come only from main or $maintenance" }
+    elseif ($branch -eq $maintenance -and ($feature -or $Candidate)) { $why = "$($branch): only fix releases (0.x.PATCH), no candidates" }
     elseif (git status --porcelain --untracked-files=no) { $why = 'uncommitted changes' }
     elseif (-not $gh) { $why = 'GitHub CLI (gh) not installed' }
     else {
         & $gh auth status *> $null
         if ($LASTEXITCODE -ne 0) { $why = 'GitHub CLI not signed in: run `gh auth login`' }
         else {
-            git fetch -q --tags origin main
-            if ((git rev-parse origin/main).Trim() -ne $commit) { $why = 'main differs from origin/main: push or pull first' }
+            git fetch -q --tags origin $branch
+            $minor = [int]($version.Split('.')[1])
+            # The in-app updater follows GitHub's "latest" release: a fix
+            # for an older minor version must not take that place.
+            $newer = @(git tag -l 'v*' | Where-Object { $_ -match '^v(\d+)\.(\d+)\.\d+$' -and [int]$Matches[2] -gt $minor })
+            if ((git rev-parse "origin/$branch").Trim() -ne $commit) { $why = "$branch differs from origin/$($branch): push or pull first" }
             elseif (git ls-remote --tags origin "refs/tags/$tag") { $why = "tag $tag already exists: bump the version" }
+            elseif ($branch -eq $maintenance -and $newer.Count -gt 0) { $why = "$($newer[0]) is already out: $branch can no longer be released" }
         }
     }
     if (-not $why -and $Candidate) {
@@ -238,7 +248,7 @@ if ($Publish) {
         $kind = if ($Candidate) { 'Release candidate, for testing before the final release. ' } else { '' }
         $notes = Join-Path $logs "release-notes-$tag.md"
         [string[]]$body = @(
-            "$($kind)Windows installer built and checked on the owner's PC (scripts/ci-local.ps1) from ``main`` ($($commit.Substring(0, 7))). Not signed: Windows SmartScreen may ask for confirmation on the first start."
+            "$($kind)Windows installer built and checked on the owner's PC (scripts/ci-local.ps1) from ``$branch`` ($($commit.Substring(0, 7))). Not signed: Windows SmartScreen may ask for confirmation on the first start."
             ''
             "SHA-256 of ``$($setup.Name)``:"
             '```'
