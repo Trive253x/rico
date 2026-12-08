@@ -246,8 +246,9 @@ if $publish; then
             echo
             echo "Video from Go Live streams is decoded with OpenH264 built from source: Cisco's H.264 patent licence does not cover it (see README)."
             echo
-            echo "### Changes in $version"
-            # This version's CHANGELOG section, up to the next one.
+            echo "### Changes in $version ($(date -u +%F))"
+            # This version's CHANGELOG section, up to the next one. It may still
+            # read "## <version> — unreleased": the next cycle's first PR dates it.
             awk -v v="## $version" 'index($0, v) == 1 { on = 1; next } on && /^## / { exit } on { print }' CHANGELOG.md
         } >"$notes"
         flag=--latest
