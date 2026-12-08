@@ -4,6 +4,15 @@ Every implementation changes the version (see AGENTS.md, rule 7): a new
 feature bumps the minor number (0.2.0 → 0.3.0), a fix or improvement the
 patch number (0.2.0 → 0.2.1). Numbers in brackets are pull requests.
 
+## 0.20.2 — 2026-12-08
+
+- **Watching streams works again**: Discord started sending stream servers
+  as `weu.discord.media:443` followed by more text, and Rico refused them
+  with "invalid voice server address". Spaces around the address are now
+  ignored, a plain path after the host is kept and a query is dropped; the
+  host is still checked as before (only `*.discord.media`, encrypted). The
+  log notes the shape of what follows the host (lengths only).
+
 ## 0.20.1 — 2026-12-07
 
 - **Security fix: `serde_json` 1.0.157** (from 1.0.154). It fixes
