@@ -95,6 +95,14 @@ Prima di modificare il codice leggi:
       vanno confermate dal proprietario prima di pubblicarle**: chiedere
       indicando versione, cosa contiene e l'esito della CI locale, e passare
       `-Confirmed` solo dopo il suo sì per quella specifica pubblicazione.
+    - **correzione urgente quando `main` è già alla versione successiva**
+      (non ancora pubblicata): dal branch `release/<x.y>` creato dall'ultimo
+      tag `v<x.y.z>`, con la sola correzione, versione `x.y.(z+1)` e la sua
+      sezione datata nel CHANGELOG; la stessa correzione va anche in `main`
+      con una pull request. Gli script pubblicano da quel branch solo
+      correzioni, senza candidate, e solo finché non è uscita una versione
+      con numero minore più alto (l'aggiornamento in-app segue l'ultima
+      release di GitHub). Finita la release il branch si cancella.
 
 11. **Build pulite.** Prima di ogni nuova build (CI locale, release,
     pacchetti Linux, prove in demo) cancellare sempre la build precedente:

@@ -16,7 +16,8 @@
 #      under Wine (installed on first use in target/ci-local/wine, from a
 #      pinned download checked with its SHA-256);
 #   4. the Linux packages (.deb and .rpm, scripts/package-linux.sh);
-#   5. --publish: only from a clean `main` equal to origin/main, with the
+#   5. --publish: only from a clean `main` (or `release/<x.y>`, fixes only) equal to
+#      its origin branch, with the
 #      GitHub CLI signed in: tag and GitHub release with the installer, its
 #      SHA-256, the Linux packages and the CHANGELOG section. Feature versions (x.y.0) and every
 #      candidate only with --confirmed, passed only after the owner confirmed
@@ -173,14 +174,19 @@ if $publish; then
     why=
     feature=false
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.0$ ]] && feature=true
+    # A fix for the newest published minor version, when main has moved on to
+    # the next one: from release/<major>.<minor>, cut from its last tag.
+    maintenance="release/${version%.*}"
     if ! $ok; then
         why="earlier steps failed"
     elif $candidate && ! $confirmed; then
         why="a candidate is published only after the owner asked for it (--confirmed)"
     elif $feature && ! $confirmed; then
         why="$version is a feature release: publish only after the owner confirmed it (--confirmed)"
-    elif [ "$branch" != main ]; then
-        why="on branch $branch, releases come only from main"
+    elif [ "$branch" != main ] && [ "$branch" != "$maintenance" ]; then
+        why="on branch $branch, releases come only from main or $maintenance"
+    elif [ "$branch" = "$maintenance" ] && { $feature || $candidate; }; then
+        why="$branch: only fix releases (0.x.PATCH), no candidates"
     elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
         why="uncommitted changes"
     elif ! command -v gh >/dev/null 2>&1; then
@@ -188,11 +194,17 @@ if $publish; then
     elif ! gh auth status >/dev/null 2>&1; then
         why="GitHub CLI not signed in: run 'gh auth login'"
     else
-        git fetch -q --tags origin main
-        if [ "$(git rev-parse origin/main)" != "$commit" ]; then
-            why="main differs from origin/main: push or pull first"
+        git fetch -q --tags origin "$branch"
+        minor=$(echo "$version" | cut -d. -f2)
+        # The in-app updater follows GitHub's "latest" release: a fix for an
+        # older minor version must not take that place.
+        newer=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | awk -F. -v m="$minor" '$2 > m' | head -1)
+        if [ "$(git rev-parse "origin/$branch")" != "$commit" ]; then
+            why="$branch differs from origin/$branch: push or pull first"
         elif [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
             why="tag $tag already exists: bump the version"
+        elif [ "$branch" = "$maintenance" ] && [ -n "$newer" ]; then
+            why="$newer is already out: $branch can no longer be released"
         fi
     fi
     # The candidate number chosen before the build.
@@ -235,7 +247,7 @@ if $publish; then
         kind=
         $candidate && kind="Release candidate, for testing before the final release. "
         {
-            echo "${kind}Windows installer built on Linux (scripts/release-linux.sh: MinGW-w64 and Inno Setup under Wine) from \`main\` (${commit:0:7}). Not signed: Windows SmartScreen may ask for confirmation on the first start."
+            echo "${kind}Windows installer built on Linux (scripts/release-linux.sh: MinGW-w64 and Inno Setup under Wine) from \`$branch\` (${commit:0:7}). Not signed: Windows SmartScreen may ask for confirmation on the first start."
             echo
             echo "SHA-256 of \`$(basename "$setup")\`:"
             echo '```'
