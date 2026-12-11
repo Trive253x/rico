@@ -50,6 +50,12 @@ pub struct VoiceUi {
     pub audio_error: Option<String>,
     /// Discord confirmed we are in this channel (our voice state arrived).
     pub confirmed: bool,
+    /// The webcams of the call (decoded only while shown).
+    pub cameras: super::call::Cameras,
+    /// The connection was told the webcams are on screen.
+    pub video_shown: bool,
+    /// Our webcam, while on: dropping it releases the camera.
+    pub camera: Option<crate::capture::Running>,
 }
 
 impl VoiceUi {
@@ -70,6 +76,9 @@ impl VoiceUi {
             deafened: false,
             audio_error: None,
             confirmed: false,
+            cameras: super::call::Cameras::default(),
+            video_shown: false,
+            camera: None,
         }
     }
 
@@ -290,6 +299,7 @@ pub fn panel<'a>(
         controls = controls.push(mic_button(v, can_speak, 32.0));
         controls = controls.push(sound_button(v, 32.0));
         controls = controls.push(stream_button(golive.is_some(), can_stream, 32.0));
+        controls = controls.push(super::call::open_button(32.0));
     }
     controls = controls.push(space::horizontal());
     controls = controls.push(hang_up_button(32.0));
@@ -572,6 +582,43 @@ pub fn stream_button<'a>(live: bool, can_stream: bool, size: f32) -> Element<'a,
         )
     };
     control_button(&icons::SCREEN, kind, tip.into(), press, size)
+}
+
+/// Our webcam: on, or off (it is only opened by this click).
+pub fn camera_button<'a>(v: &VoiceUi, can_video: bool, size: f32) -> Element<'a, Message> {
+    let on = v.camera.is_some();
+    let (image, tip, press) = if on {
+        (
+            &icons::CAMERA,
+            t("Turn your webcam off", "Spegni la tua webcam"),
+            Some(Message::ToggleCamera),
+        )
+    } else if can_video && (v.demo || crate::capture::camera_supported()) {
+        (
+            &icons::CAMERA_OFF,
+            t("Turn your webcam on", "Accendi la tua webcam"),
+            Some(Message::ToggleCamera),
+        )
+    } else if can_video {
+        (
+            &icons::CAMERA_OFF,
+            t(
+                "The webcam is only available on Windows for now",
+                "Per ora la webcam è disponibile solo su Windows",
+            ),
+            None,
+        )
+    } else {
+        (
+            &icons::CAMERA_OFF,
+            t(
+                "You cannot use video in this channel",
+                "In questo canale non puoi usare il video",
+            ),
+            None,
+        )
+    };
+    control_button(image, Control::On, tip.into(), press, size)
 }
 
 /// Leaves the voice channel.

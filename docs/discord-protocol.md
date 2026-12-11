@@ -339,6 +339,30 @@ microphone off), then (`gui/watch.rs`):
 - RTCP is encrypted like RTP in the rtpsize modes: the first 8 bytes in clear
   as AAD, the rest encrypted, 4-byte counter at the end.
 
+## Webcams in a call
+
+`discord/voice/video_in.rs`, `gui/call.rs`, `capture/camera.rs`:
+
+- The call's own voice connection carries the webcams. Identify adds
+  `video: true` and `streams: [{type: "video", rid: "100", quality: 100}]`;
+  Select Protocol lists Opus and H.264 with `encode: true, decode: true`.
+- After op 4 the client sends op 12 with `video_ssrc: 0` (no webcam) and op
+  15 Media Sink Wants: `{"any": 100}` while the call view is on screen,
+  `{"any": 0}` otherwise (sent again whenever that changes). The server's op
+  12 maps each person to `video_ssrc` and `streams[].{ssrc, rtx_ssrc}`; an
+  op 12 without SSRCs means their webcam stopped. Who has the webcam on also
+  comes as `self_video` in voice states.
+- Received video is handled as for streams (below): one decoder per source,
+  started at its first frame and stopped when the view is hidden.
+- Our webcam: op 4 on the main gateway with `self_video: true`, then op 12
+  with our `video_ssrc`/`rtx_ssrc` (from Ready's `streams`, else the two
+  SSRCs after ours) and one stream `{type: "video", rid: "100", active:
+  true, quality: 100, max_bitrate, max_framerate, max_resolution}`; frames
+  are encrypted with DAVE as `VIDEO`/`H264` and sent as for Go Live.
+  Turning it off: op 12 with `video_ssrc: 0`, then `self_video: false`.
+- Verified against the test server (`voice/mock.rs`: our webcam's frames
+  arrive end-to-end encrypted and stop when it is off); not yet on Discord.
+
 ## Streaming our screen (Go Live)
 
 `gui/golive.rs`, `capture/`, `video/encoder.rs`, `discord/voice/mod.rs`:

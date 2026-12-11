@@ -103,6 +103,8 @@ pub enum GatewayCommand {
         channel_id: Option<String>,
         self_mute: bool,
         self_deaf: bool,
+        /// Our webcam is on.
+        self_video: bool,
     },
     /// Op 20: watch a Go Live stream (we must be in its voice channel).
     WatchStream { stream_key: String },
@@ -135,11 +137,18 @@ pub struct GatewayHandle(UnboundedSender<GatewayCommand>);
 
 impl GatewayHandle {
     pub fn voice_state(&self, guild_id: Option<String>, channel_id: Option<String>) {
+        self.voice_state_with_video(guild_id, channel_id, false);
+    }
+
+    /// Our voice state, saying whether our webcam is on (the others then
+    /// show it in their call).
+    pub fn voice_state_with_video(&self, guild_id: Option<String>, channel_id: Option<String>, video: bool) {
         let _ = self.0.send(GatewayCommand::VoiceState {
             guild_id,
             channel_id,
             self_mute: false,
             self_deaf: false,
+            self_video: video,
         });
     }
 
@@ -207,6 +216,7 @@ fn command_payload(cmd: &GatewayCommand) -> serde_json::Value {
             channel_id,
             self_mute,
             self_deaf,
+            self_video,
         } => json!({
             "op": 4,
             "d": {
@@ -214,7 +224,7 @@ fn command_payload(cmd: &GatewayCommand) -> serde_json::Value {
                 "channel_id": channel_id,
                 "self_mute": self_mute,
                 "self_deaf": self_deaf,
-                "self_video": false,
+                "self_video": self_video,
             }
         }),
         GatewayCommand::WatchStream { stream_key } => json!({"op": 20, "d": {"stream_key": stream_key}}),

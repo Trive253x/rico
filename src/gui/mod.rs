@@ -6,6 +6,7 @@
 //! subscriptions: iced starts and stops them by itself when the state changes.
 
 mod anim;
+mod call;
 mod calls;
 mod chat;
 mod compose;
@@ -642,6 +643,11 @@ pub enum Message {
     CloseStreamPreview,
     /// The mouse went over someone streaming: their small preview.
     HoverStream(stream::StreamRef),
+    /// The call view of our voice channel: opened, or back to the chat.
+    OpenCall,
+    CloseCall,
+    /// Our webcam on or off (only this turns it on).
+    ToggleCamera,
     /// "Watch" in the stream card: joins the voice channel if needed, then watches.
     WatchStream,
     /// Another stream of the same voice channel, from the people list of the
@@ -785,8 +791,10 @@ pub struct Gui {
     stream_volume: f32,
     /// The window is in full screen (only while watching a stream).
     fullscreen: bool,
-    /// People of the channel shown next to the stream.
+    /// People of the channel shown in a column of the call view.
     watch_members: bool,
+    /// The call view of our voice channel is open (over the chat).
+    call_open: bool,
     settings: Settings,
     /// Server folders open in the column.
     open_folders: std::collections::HashSet<i64>,
@@ -898,7 +906,8 @@ impl Gui {
             golive_attempt: 0,
             stream_volume: 1.0,
             fullscreen: false,
-            watch_members: false,
+            watch_members: true,
+            call_open: false,
             settings: Settings::default(),
             open_folders: std::collections::HashSet::new(),
             folder_editor: None,
@@ -1164,6 +1173,7 @@ impl Gui {
         let task = self.handle(message);
         self.sync_composer();
         self.sync_push_to_talk();
+        self.sync_video_shown();
         // Full screen belongs to the stream window: back to a window when it
         // closes, whatever closed it (Esc, hang up, the stream ending…).
         if self.fullscreen && self.watch.is_none() {
@@ -1315,6 +1325,9 @@ impl Gui {
             | Message::GifResults { .. }
             | Message::PickGif(..)) => return self.handle_images(m),
             m @ (Message::JoinVoice(..)
+            | Message::OpenCall
+            | Message::CloseCall
+            | Message::ToggleCamera
             | Message::LeaveVoice
             | Message::ToggleMicrophone
             | Message::UserVolume { .. }
@@ -1391,7 +1404,10 @@ impl Gui {
                     return self.open_friends();
                 }
             }
-            Message::OpenChannel(id) => return self.open_channel(id),
+            Message::OpenChannel(id) => {
+                self.call_open = false;
+                return self.open_channel(id);
+            }
             Message::Noop => {}
             Message::RevealSpoiler(key) => {
                 // Bounded: past the limit the oldest go back hidden at once.
@@ -1802,7 +1818,7 @@ impl Gui {
         // While the stream fills the window, the chat under it is neither
         // drawn (it would be drawn at every picture, then covered) nor given
         // events; its widgets and scroll position stay as they are.
-        let hidden = self.screen == Screen::Main && self.watch.as_ref().is_some_and(|w| !w.minimized);
+        let hidden = self.call_shown();
         // Explicit background: the window's does not always follow the theme.
         let base: Element<'_, Message> = covered::covered(
             container(screen)
@@ -1888,26 +1904,8 @@ impl Gui {
             let can_speak = voice.is_some_and(|v| self.store.can(&v.channel_id, permissions::SPEAK));
             layers = layers.push(watch::mini_view(w, &self.store, voice, can_speak));
         }
-        if let Some(w) = self
-            .watch
-            .as_ref()
-            .filter(|w| !w.minimized && self.screen == Screen::Main)
-        {
-            let voice = self.voice.as_ref();
-            let can_speak = voice.is_some_and(|v| self.store.can(&v.channel_id, permissions::SPEAK));
-            layers = layers.push(watch::view(
-                w,
-                &self.store,
-                voice,
-                can_speak,
-                &self.small_images,
-                &self.hover_previews,
-                watch::WindowLayout {
-                    fullscreen: self.fullscreen,
-                    members: self.watch_members,
-                    audio: &self.settings.audio,
-                },
-            ));
+        if self.call_shown() {
+            layers = layers.push(self.view_call());
         }
         if let Some(e) = self
             .folder_editor
