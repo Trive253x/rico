@@ -414,8 +414,6 @@ impl Gui {
     }
 
     pub(super) fn watch_stream(&mut self, s: stream::StreamRef) -> Task<Message> {
-        // Stopping later goes back to the call, not to the chat.
-        self.call_open = true;
         if !self.store.can_connect(&s.channel_id) {
             self.status = Some((
                 t(
@@ -430,6 +428,8 @@ impl Gui {
         let Some(key) = self.store.stream_key(&s.user_id) else {
             return Task::none();
         };
+        // Stopping later goes back to the call, not to the chat.
+        self.call_open = true;
         self.stop_watching();
         // Into the channel first: switching channel stops any other stream.
         if self.voice.as_ref().is_none_or(|v| v.channel_id != s.channel_id) {

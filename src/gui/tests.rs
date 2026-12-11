@@ -2174,3 +2174,21 @@ fn the_call_view_opens_with_the_channel_and_closes_with_the_chat() {
     let _ = gui.update(Message::OpenCall);
     assert!(!gui.call_shown());
 }
+
+#[test]
+fn a_stream_we_cannot_watch_does_not_open_the_call() {
+    let mut gui = demo();
+    let _ = gui.update(Message::JoinVoice("1021".into()));
+    let _ = gui.update(Message::CloseCall);
+    assert!(!gui.call_shown());
+    // The meeting room is locked for us: refused, and the chat stays.
+    assert!(!gui.store.can_connect("1023"));
+    let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
+        guild_id: "100".into(),
+        channel_id: "1023".into(),
+        user_id: "903".into(),
+    }));
+    assert!(gui.watch.is_none());
+    assert!(!gui.call_shown());
+    assert!(gui.status.as_ref().is_some_and(|(_, error)| *error));
+}

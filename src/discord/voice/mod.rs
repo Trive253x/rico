@@ -1004,10 +1004,11 @@ impl Link {
         if video.last_pli.is_some_and(|at| at.elapsed() < PLI_EVERY) {
             return;
         }
-        video.last_pli = Some(Instant::now());
         let (Some(cipher), Some(udp)) = (&self.cipher, &self.udp) else {
+            // Not connected yet: asked as soon as it is, not 2 s later.
             return;
         };
+        video.last_pli = Some(Instant::now());
         for ssrc in ssrcs {
             let (clear, body) = rtp::picture_loss(self.ssrc, ssrc);
             if let Ok(packet) = cipher.encrypt_rtcp(&clear, &body, self.nonce) {
@@ -1794,7 +1795,9 @@ async fn session<E: From<VoiceEvent>>(
                             "protocol": "udp",
                             "data": {"address": address, "port": port, "mode": mode.name()},
                         });
-                        if server.stream.is_some() || link.video.is_some() {
+                        // Whenever video goes either way: what we receive, or
+                        // what we send (our stream, our webcam).
+                        if server.stream.is_some() || link.video.is_some() || media.video_feed().is_some() {
                             // Only H.264 (the server makes the others send
                             // something we can decode): watching a stream we
                             // only decode; streaming, or in a call (our

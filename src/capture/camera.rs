@@ -101,14 +101,13 @@ fn open() -> Result<Opened> {
         .InitializeWithSettingsAsync(&settings)?
         .join()
         .context(unavailable())?;
-    let mut color = None;
-    for pair in capture.FrameSources()? {
-        let source = pair.Value()?;
-        if source.Info()?.SourceKind()? == MediaFrameSourceKind::Color {
-            color = Some(source);
-            break;
-        }
-    }
+    // The first colour source; others (infrared for Windows Hello, depth)
+    // are skipped, and so is any that cannot be read.
+    let color = capture.FrameSources()?.into_iter().find_map(|pair| {
+        let source = pair.Value().ok()?;
+        let kind = source.Info().ok()?.SourceKind().ok()?;
+        (kind == MediaFrameSourceKind::Color).then_some(source)
+    });
     let source = color.ok_or_else(|| anyhow!(unavailable()))?;
     let reader = capture
         .CreateFrameReaderWithSubtypeAsync(&source, &MediaEncodingSubtypes::Bgra8()?)?

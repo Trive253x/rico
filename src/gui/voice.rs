@@ -618,7 +618,13 @@ pub fn camera_button<'a>(v: &VoiceUi, can_video: bool, size: f32) -> Element<'a,
             None,
         )
     };
-    control_button(image, Control::On, tip.into(), press, size)
+    // Greyed out when it cannot be used, like the screen button.
+    let kind = if press.is_some() {
+        Control::On
+    } else {
+        Control::Off
+    };
+    control_button(image, kind, tip.into(), press, size)
 }
 
 /// Leaves the voice channel.
