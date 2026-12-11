@@ -154,10 +154,16 @@ impl VoiceServer {
     /// Discord voice server (`*.discord.media`, the only domain Discord uses
     /// for them); unencrypted `ws://` only towards 127.0.0.1 (the demo
     /// server). The voice token goes there.
+    ///
+    /// Spaces around the address are ignored. After the host a path made of
+    /// plain characters is kept; a query or fragment is dropped (Discord's
+    /// own clients connect with only `?v=`), so stream servers that send
+    /// `weu.discord.media:443/…` still work.
     fn url(&self) -> Result<String> {
-        let e = self.endpoint.trim_end_matches('/');
+        let e = self.endpoint.trim();
         let valid_port = |p: &str| !p.is_empty() && p.len() <= 5 && p.chars().all(|c| c.is_ascii_digit());
         if let Some(local) = e.strip_prefix("ws://") {
+            let local = local.trim_end_matches('/');
             return match local.strip_prefix("127.0.0.1:") {
                 Some(port) if valid_port(port) => Ok(format!("ws://{local}/?v=8")),
                 _ => Err(anyhow::Error::new(Fatal(
@@ -169,7 +175,9 @@ impl VoiceServer {
                 ))),
             };
         }
-        let host = e.strip_prefix("wss://").unwrap_or(e);
+        let rest = e.strip_prefix("wss://").unwrap_or(e);
+        let (host, tail) = split_tail(rest);
+        let path = tail.split(['?', '#']).next().unwrap_or_default();
         let (name, port) = match host.split_once(':') {
             Some((n, p)) => (n, Some(p)),
             None => (host, None),
@@ -182,7 +190,12 @@ impl VoiceServer {
             && name.ends_with(".discord.media")
             && !name.starts_with('.')
             && !name.contains("..");
-        if !valid_name || port.is_some_and(|p| !valid_port(p)) {
+        let valid_path = path.len() <= 200
+            && path
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.' | '~'))
+            && !path.contains("..");
+        if !valid_name || port.is_some_and(|p| !valid_port(p)) || !valid_path {
             return Err(anyhow::Error::new(Fatal(
                 t(
                     "invalid voice server address",
@@ -191,7 +204,30 @@ impl VoiceServer {
                 .into(),
             )));
         }
-        Ok(format!("wss://{host}/?v=8"))
+        let path = if path.is_empty() { "/" } else { path };
+        Ok(format!("wss://{host}{path}?v=8"))
+    }
+
+    /// What follows the host, for the log: only its shape (lengths), never
+    /// its content.
+    fn tail_for_log(&self) -> Option<String> {
+        let e = self.endpoint.trim();
+        let rest = e
+            .strip_prefix("wss://")
+            .or_else(|| e.strip_prefix("ws://"))
+            .unwrap_or(e);
+        let (_, tail) = split_tail(rest);
+        let tail = tail.trim_end_matches('/');
+        if tail.is_empty() && e.len() == self.endpoint.len() {
+            return None;
+        }
+        let (path, query) = tail.split_once(['?', '#']).unwrap_or((tail, ""));
+        Some(format!(
+            "path {} chars, query {} chars, spaces around: {}",
+            path.len(),
+            query.len(),
+            e.len() != self.endpoint.len()
+        ))
     }
 
     /// The server's host for the log (never the token): only letters,
@@ -235,6 +271,14 @@ impl VoiceServer {
     /// `server_id` for identify and resume: the server, or the stream's server.
     fn server_id(&self) -> &str {
         self.stream.as_deref().unwrap_or(&self.guild_id)
+    }
+}
+
+/// The host (with its port) and what follows it (`/…`, `?…`, `#…`).
+fn split_tail(rest: &str) -> (&str, &str) {
+    match rest.find(['/', '?', '#']) {
+        Some(i) => rest.split_at(i),
+        None => (rest, ""),
     }
 }
 
@@ -1647,10 +1691,19 @@ async fn session<E: From<VoiceEvent>>(
     cmds: &mut UnboundedReceiver<VoiceCommand>,
     tx: &UnboundedSender<E>,
 ) -> Result<()> {
-    let url = server
-        .url()
-        .inspect_err(|_| warn!("voice: refused server {}", server.host_for_log()))?;
+    let url = server.url().inspect_err(|_| {
+        warn!(
+            "voice: refused server {} ({})",
+            server.host_for_log(),
+            server
+                .tail_for_log()
+                .unwrap_or_else(|| "nothing after the host".into())
+        );
+    })?;
     info!("voice: server {}", server.host_for_log());
+    if let Some(tail) = server.tail_for_log() {
+        info!("voice: the server address goes on after the host ({tail})");
+    }
     let (user_id, channel_id) = server.ids()?;
     debug!("voice: connecting to the voice server");
     let (ws, _) = timeout(CONNECT_TIMEOUT, connect_async(url.as_str()))
@@ -2415,7 +2468,35 @@ mod tests {
             server("ws://127.0.0.1:5000/").url().unwrap(),
             "ws://127.0.0.1:5000/?v=8"
         );
+        // Stream servers (December 2026): a path, a query or spaces after the
+        // host. The path is kept, the query dropped.
+        assert_eq!(
+            server("weu.discord.media:443/").url().unwrap(),
+            "wss://weu.discord.media:443/?v=8"
+        );
+        assert_eq!(
+            server(" weu.discord.media:443 \n").url().unwrap(),
+            "wss://weu.discord.media:443/?v=8"
+        );
+        assert_eq!(
+            server("weu.discord.media:443/stream_1-a").url().unwrap(),
+            "wss://weu.discord.media:443/stream_1-a?v=8"
+        );
+        assert_eq!(
+            server("wss://weu.discord.media:443/?v=7&x=1#f").url().unwrap(),
+            "wss://weu.discord.media:443/?v=8"
+        );
+        assert_eq!(server("c-mxp08.discord.media:443").tail_for_log(), None);
+        assert_eq!(
+            server("weu.discord.media:443/ab?xyz").tail_for_log().unwrap(),
+            "path 3 chars, query 3 chars, spaces around: false"
+        );
         for bad in [
+            "weu.discord.media:443/a b",
+            "weu.discord.media:443/../x",
+            "weu.discord.media:443/a%2e",
+            "user@weu.discord.media:443",
+            "weu.discord.media@evil.com",
             "ws://example.com:80",
             "ws://127.0.0.1:80/x",
             "evil.com/path?x",

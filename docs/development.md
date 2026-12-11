@@ -114,12 +114,20 @@ first: its section may still read "unreleased", the release notes carry the
 publish date, and the next cycle's first pull request writes the date into
 the CHANGELOG.
 
+An urgent fix while `main` already holds the next, unreleased version goes
+out from `release/<x.y>`, cut from the last `v<x.y.z>` tag: only the fix,
+version `x.y.(z+1)`, its dated CHANGELOG section. The scripts publish fix
+releases from that branch (no candidates) as long as no higher minor version
+is out, since in-app updates follow GitHub's latest release. The same fix
+goes into `main` through a pull request; the branch is deleted afterwards
+(AGENTS.md rule 10).
+
 | Step | What |
 |---|---|
 | Quality | `cargo fmt --check`, `clippy --all-targets --locked -D warnings`, `cargo test --locked`, release build |
 | Security | the "Sicurezza" workflow's tools: `cargo audit`, `cargo deny` (bans, licenses, sources), Semgrep (`p/rust`, `p/secrets`, `p/github-actions`), Gitleaks (whole history); judged by `.github/scripts/security_report.py`, so the same findings fail locally and on GitHub. Report in `target\ci-local\security-report.md` |
 | Installer | Inno Setup (`installer/rico.iss`) with the version from `Cargo.toml`: `installer\Output\rico-setup-<version>.exe` |
-| Release (`-Publish`) | only from a clean `main` equal to `origin/main`: tag `v<version>` (or `v<version>-rc.N`, pre-release), GitHub release with the installer, its SHA-256 and the CHANGELOG section |
+| Release (`-Publish`) | only from a clean `main` (or `release/<x.y>`, fixes only) equal to its origin branch: tag `v<version>` (or `v<version>-rc.N`, pre-release), GitHub release with the installer, its SHA-256 and the CHANGELOG section |
 
 Logs of every step are in `target\ci-local\`; the summary says what passed,
 what failed and what was not run (a step not run is not a step passed). Not
