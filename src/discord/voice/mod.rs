@@ -1795,19 +1795,20 @@ async fn session<E: From<VoiceEvent>>(
                             "protocol": "udp",
                             "data": {"address": address, "port": port, "mode": mode.name()},
                         });
-                        // Whenever video goes either way: what we receive, or
-                        // what we send (our stream, our webcam).
-                        if server.stream.is_some() || link.video.is_some() || media.video_feed().is_some() {
-                            // Only H.264 (the server makes the others send
-                            // something we can decode): watching a stream we
-                            // only decode; streaming, or in a call (our
-                            // webcam), we also encode.
-                            let encode = media.options.golive.is_some() || server.stream.is_none();
+                        // H.264 whenever video may go either way: decoded when
+                        // we receive (a watched stream, the webcams of a call),
+                        // encoded when we may send (our stream, and on every
+                        // call's connection our webcam, which can be turned on
+                        // at any time after this). Never offered, the server
+                        // does not take our video.
+                        let decode = server.stream.is_some() || link.video.is_some();
+                        let encode = media.options.golive.is_some() || server.stream.is_none();
+                        if decode || encode {
                             select["codecs"] = json!([
                                 {"name": "opus", "type": "audio", "priority": 1000, "payload_type": rtp::OPUS_PAYLOAD_TYPE},
                                 {"name": "H264", "type": "video", "priority": 1000,
                                  "payload_type": rtp::H264_PAYLOAD_TYPE, "rtx_payload_type": rtp::H264_RTX_PAYLOAD_TYPE,
-                                 "encode": encode, "decode": true},
+                                 "encode": encode, "decode": decode},
                             ]);
                         }
                         send_json(&mut sink, &json!({"op": 1, "d": select})).await?;
@@ -2724,6 +2725,46 @@ mod tests {
         handle.leave();
         let closed = wait_for(&mut rx, |e| matches!(e, VoiceEvent::Closed(_))).await;
         assert!(matches!(closed, VoiceEvent::Closed(None)));
+        task.await.unwrap();
+        drop(running);
+    }
+
+    #[tokio::test]
+    async fn a_webcam_turned_on_later_is_offered_as_h264() {
+        // A call's connection that receives no video (`run`), and our
+        // webcam turned on only once connected: Select Protocol has already
+        // gone, so it must have offered H.264 for sending; the test server,
+        // like Discord, takes no video in a codec that was not offered.
+        let mock = mock::start(MockConfig {
+            users: vec!["901".into()],
+            heartbeat_ms: 100,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let running = crate::capture::start_camera(true, None).unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel::<VoiceEvent>();
+        let task = tokio::spawn(run(server(&mock.endpoint), VoiceOptions::default(), tx));
+        let Some(VoiceEvent::Handle(handle)) = rx.recv().await else {
+            panic!("the first event must be the handle")
+        };
+        wait_for(&mut rx, |e| {
+            matches!(e, VoiceEvent::Encryption(Encryption::Active { .. }))
+        })
+        .await;
+        handle.set_camera(Some(CameraFeed {
+            outbox: running.outbox(),
+            quality: crate::capture::CAMERA_QUALITY,
+        }));
+        timeout(Duration::from_secs(20), async {
+            while mock.video.keyframes.load(Ordering::Relaxed) < 1 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the webcam's video was not taken: H.264 not offered");
+        handle.leave();
+        wait_for(&mut rx, |e| matches!(e, VoiceEvent::Closed(_))).await;
         task.await.unwrap();
         drop(running);
     }
