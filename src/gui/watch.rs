@@ -25,9 +25,7 @@ use iced::advanced::{renderer, Clipboard, Shell, Widget};
 use iced::alignment::Vertical;
 use iced::widget::image::{self as img, FilterMethod};
 use iced::widget::text::Shaping;
-use iced::widget::{
-    column, container, mouse_area, opaque, row, rule, scrollable, slider, space, stack, text,
-};
+use iced::widget::{column, container, mouse_area, opaque, row, rule, slider, space, stack, text};
 use iced::{border, mouse, window, Border, ContentFit, Element, Event, Length, Rectangle, Rotation, Size};
 
 use super::icons::{self, icon};
@@ -54,8 +52,6 @@ const SLOW_POLL: Duration = Duration::from_millis(100);
 const MOVE_RESAMPLE: Duration = Duration::from_millis(1000);
 /// Two clicks on the video closer than this: full screen.
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
-/// Width of the people column next to the stream.
-const MEMBERS_WIDTH: f32 = 240.0;
 /// Without moving the mouse for this long, the controls and the cards over
 /// the video go away (they come back with the mouse).
 pub const OVERLAY_IDLE: Duration = Duration::from_millis(2500);
@@ -71,15 +67,9 @@ const OTHER_PREVIEW: (f32, f32) = (192.0, 108.0);
 /// its people.
 pub fn other_streams(w: &WatchUi, store: &Store) -> Vec<StreamRef> {
     let s = &w.stream;
-    store
-        .voice_members(&s.channel_id)
+    super::call::channel_streams(store, &s.guild_id, &s.channel_id)
         .into_iter()
-        .filter(|(user, _)| *user != s.user_id && store.streaming.contains(user))
-        .map(|(user_id, _)| StreamRef {
-            guild_id: s.guild_id.clone(),
-            channel_id: s.channel_id.clone(),
-            user_id,
-        })
+        .filter(|o| o.user_id != s.user_id)
         .collect()
 }
 
@@ -268,14 +258,13 @@ impl WatchUi {
 
 /// How the stream window is laid out.
 #[derive(Debug, Clone, Copy)]
-pub struct WindowLayout<'a> {
+pub struct WindowLayout {
     /// The window is full screen (the same view, without the window frame).
     pub fullscreen: bool,
     /// The people of the channel on the left.
     pub members: bool,
-    /// Mutes of people, only for us (marked in the list; their volume is in
-    /// their right-click menu).
-    pub audio: &'a crate::audio::AudioSettings,
+    /// We may turn our webcam on in the call.
+    pub can_video: bool,
 }
 
 /// The stream window, "theatre" style: the video fills the window; over it,
@@ -286,14 +275,14 @@ pub struct WindowLayout<'a> {
 /// still and come back when it moves. The people of the channel can also
 /// be shown in a column on the left.
 /// `voice`: our voice channel connection; `can_speak`: we may talk there.
-pub fn view<'a>(
+pub fn stage<'a>(
     w: &'a WatchUi,
     store: &'a Store,
     voice: Option<&'a VoiceUi>,
     can_speak: bool,
     images: &'a HashMap<String, Preview>,
     hover: &'a HashMap<String, stream_ui::HoverPreview>,
-    layout: WindowLayout<'a>,
+    layout: WindowLayout,
 ) -> Element<'a, Message> {
     let video = mouse_area(
         container(VideoView::new(w.frames.clone()))
@@ -312,7 +301,7 @@ pub fn view<'a>(
 
     let mut stage = stack![video];
     if w.overlays_visible() {
-        let controls = mouse_area(controls(w, voice, can_speak, layout.fullscreen, layout.members))
+        let controls = mouse_area(controls(w, voice, can_speak, layout))
             .on_enter(Message::WatchControls(true))
             .on_exit(Message::WatchControls(false));
         let mut right = column![channel_card(w, store, images)]
@@ -333,17 +322,7 @@ pub fn view<'a>(
         );
     }
 
-    let mut page = row![].height(Length::Fill);
-    if layout.members {
-        page = page.push(members(w, store, voice, images, hover, layout.audio));
-    }
-    page = page.push(container(stage).width(Length::Fill).height(Length::Fill));
-    opaque(
-        container(page)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(fill(iced::Color::BLACK)),
-    )
+    container(stage).width(Length::Fill).height(Length::Fill).into()
 }
 
 /// The name of who is streaming in this server.
@@ -506,25 +485,7 @@ fn others_strip<'a>(
             || t("someone", "qualcuno").into(),
             |u| store.name_in(Some(&other.guild_id), u),
         );
-        let picture: Element<'a, Message> =
-            match crate::media::stream_key(&other.guild_id, &other.channel_id, &other.user_id)
-                .and_then(|k| hover.get(&k))
-                .and_then(stream_ui::HoverPreview::image_url)
-                .and_then(|url| images.get(url))
-            {
-                Some(Preview::Ready(h)) => img::Image::new(h.clone())
-                    .width(OTHER_PREVIEW.0)
-                    .height(OTHER_PREVIEW.1)
-                    .content_fit(ContentFit::Cover)
-                    .into(),
-                _ => container(text(t("Preview…", "Anteprima…")).size(11).color(pal::muted()))
-                    .width(OTHER_PREVIEW.0)
-                    .height(OTHER_PREVIEW.1)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .align_y(Vertical::Center)
-                    .style(rounded(pal::bg(), 6.0))
-                    .into(),
-            };
+        let picture = stream_ui::preview_picture(other, hover, images, OTHER_PREVIEW);
         let card = column![
             picture,
             row![
@@ -545,23 +506,7 @@ fn others_strip<'a>(
             iced::widget::button(card)
                 .padding(6)
                 .on_press(Message::WatchStreamOf(other.clone()))
-                .style(|_, status| iced::widget::button::Style {
-                    background: Some(
-                        match status {
-                            iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => {
-                                pal::hover()
-                            }
-                            _ => iced::Color::TRANSPARENT,
-                        }
-                        .into(),
-                    ),
-                    border: Border {
-                        radius: border::radius(10.0),
-                        ..Default::default()
-                    },
-                    text_color: pal::text(),
-                    ..Default::default()
-                }),
+                .style(card_button(iced::Color::TRANSPARENT)),
         );
     }
     if others.len() > MAX_OTHER_STREAMS {
@@ -694,143 +639,6 @@ pub fn mini_view<'a>(
         .into()
 }
 
-/// The people of the stream's voice channel: avatar (green ring while
-/// speaking), name, muted microphone or sound, LIVE for who is streaming (the
-/// mouse over them shows their small preview, a click watches them instead),
-/// and their menu on a right click (their volume for us is there).
-fn members<'a>(
-    w: &'a WatchUi,
-    store: &'a Store,
-    voice: Option<&'a VoiceUi>,
-    images: &'a HashMap<String, Preview>,
-    hover: &'a HashMap<String, stream_ui::HoverPreview>,
-    audio: &'a crate::audio::AudioSettings,
-) -> Element<'a, Message> {
-    let s = &w.stream;
-    let muted_for_us = &audio.muted_users;
-    let people = store.voice_members(&s.channel_id);
-    let channel = store
-        .channel_names
-        .get(&s.channel_id)
-        .cloned()
-        .unwrap_or_default();
-    let header = column![
-        text(t("IN THE CHANNEL", "NEL CANALE"))
-            .size(11)
-            .font(BOLD)
-            .color(pal::muted()),
-        row![
-            text(format!("🔊 {channel}"))
-                .size(14)
-                .font(SEMIBOLD)
-                .shaping(Shaping::Advanced),
-            space::horizontal(),
-            text(people.len().to_string()).size(12).color(pal::muted()),
-        ]
-        .align_y(Vertical::Center),
-    ]
-    .spacing(4);
-
-    let speaking = |id: &str| voice.is_some_and(|v| v.channel_id == s.channel_id && v.speaking.contains(id));
-    let mut list = column![].spacing(2);
-    for (user_id, name) in people {
-        let talking = speaking(&user_id);
-        let image = store
-            .avatar_url(Some(&s.guild_id), &user_id, super::AVATAR_PX)
-            .and_then(|a| images.get(&a));
-        let ring = if talking {
-            pal::green()
-        } else {
-            iced::Color::TRANSPARENT
-        };
-        let face = container(avatar_with(&name, &user_id, 30.0, image))
-            .padding(2)
-            .style(move |_| container::Style {
-                border: Border {
-                    color: ring,
-                    width: 2.0,
-                    radius: border::radius(17.0),
-                },
-                ..Default::default()
-            });
-        let label = text(name)
-            .size(13)
-            .font(if talking { SEMIBOLD } else { iced::Font::DEFAULT })
-            .color(if talking { pal::text() } else { pal::muted() })
-            .shaping(Shaping::Advanced)
-            .wrapping(text::Wrapping::None);
-        let mut line = row![face, container(label).width(Length::Fill).clip(true)]
-            .spacing(8)
-            .align_y(Vertical::Center);
-        let flags = store.voice_status.get(&user_id).copied().unwrap_or_default();
-        if let Some(m) = super::voice::marks(flags, muted_for_us.contains(&user_id), 15.0) {
-            line = line.push(m);
-        }
-        let watched = user_id == s.user_id;
-        let other = (!watched && store.streaming.contains(&user_id)).then(|| StreamRef {
-            guild_id: s.guild_id.clone(),
-            channel_id: s.channel_id.clone(),
-            user_id: user_id.clone(),
-        });
-        if watched {
-            line = line.push(
-                container(
-                    text(t("WATCHING", "IN VISIONE"))
-                        .size(9)
-                        .font(BOLD)
-                        .color(pal::bg()),
-                )
-                .padding([1, 5])
-                .style(rounded(pal::accent(), 4.0)),
-            );
-        } else if let Some(other) = &other {
-            line = line.push(stream_ui::live_badge(Message::WatchStreamOf(other.clone())));
-        }
-        // Someone else streaming: small preview on hover, a click watches.
-        let entry: Element<'a, Message> = if let Some(other) = other {
-            let preview = crate::media::stream_key(&other.guild_id, &other.channel_id, &other.user_id)
-                .and_then(|k| hover.get(&k));
-            let card = stream_ui::hover_card(store, &other, preview, images, true);
-            iced::widget::tooltip(
-                mouse_area(
-                    iced::widget::button(line)
-                        .width(Length::Fill)
-                        .padding([4, 8])
-                        .style(list_item(false))
-                        .on_press(Message::WatchStreamOf(other.clone())),
-                )
-                .on_enter(Message::HoverStream(other)),
-                card,
-                iced::widget::tooltip::Position::Right,
-            )
-            .gap(8)
-            .into()
-        } else {
-            let row_box = container(line).width(Length::Fill).padding([4, 8]);
-            if watched {
-                row_box.style(rounded(pal::selected(), 6.0)).into()
-            } else {
-                row_box.into()
-            }
-        };
-        let menu_user = user_id.clone();
-        let menu_guild = s.guild_id.clone();
-        let entry = super::context::RightClick::new(entry, move |at| Message::OpenUserMenu {
-            user_id: menu_user.clone(),
-            guild_id: Some(menu_guild.clone()),
-            at,
-        });
-        list = list.push(entry);
-    }
-
-    container(column![header, scrollable(list).height(Length::Fill)].spacing(12))
-        .padding([14, 10])
-        .width(MEMBERS_WIDTH)
-        .height(Length::Fill)
-        .style(fill(pal::panel()))
-        .into()
-}
-
 const CONTROL: f32 = 40.0;
 
 /// The stream's sound: on or muted (off when the whole call's sound is off).
@@ -877,14 +685,19 @@ fn controls<'a>(
     w: &'a WatchUi,
     voice: Option<&'a VoiceUi>,
     can_speak: bool,
-    fullscreen: bool,
-    members_shown: bool,
+    layout: WindowLayout,
 ) -> Element<'a, Message> {
+    let WindowLayout {
+        fullscreen,
+        members: members_shown,
+        can_video,
+    } = layout;
     let separator = || container(rule::vertical(1)).height(28);
     let mut bar = row![].spacing(8).align_y(Vertical::Center);
     if let Some(v) = voice {
         bar = bar.push(voice_ui::mic_button(v, can_speak, CONTROL));
         bar = bar.push(voice_ui::sound_button(v, CONTROL));
+        bar = bar.push(voice_ui::camera_button(v, can_video, CONTROL));
         bar = bar.push(separator());
     }
 
@@ -1012,11 +825,21 @@ fn tooltip_hint<'a>(content: Element<'a, Message>, tip: &str) -> Element<'a, Mes
 /// never a rebuild of the interface).
 pub struct VideoView {
     frames: Arc<FrameSlot>,
+    fit: ContentFit,
 }
 
 impl VideoView {
     pub fn new(frames: Arc<FrameSlot>) -> Self {
-        Self { frames }
+        Self {
+            frames,
+            fit: ContentFit::Contain,
+        }
+    }
+
+    /// Fills its space, cutting the edges (a webcam in its tile).
+    pub fn cover(mut self) -> Self {
+        self.fit = ContentFit::Cover;
+        self
     }
 }
 
@@ -1153,7 +976,7 @@ where
             handle,
             None,
             border::Radius::default(),
-            ContentFit::Contain,
+            self.fit,
             FilterMethod::Linear,
             Rotation::default(),
             1.0,

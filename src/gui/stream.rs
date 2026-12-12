@@ -326,3 +326,31 @@ pub fn view<'a>(
         .on_press(Message::CloseStreamPreview),
     )
 }
+
+/// Discord's still picture of a stream (refreshed every minute while
+/// shown), or a placeholder while it loads.
+pub fn preview_picture<'a>(
+    s: &StreamRef,
+    hover: &HashMap<String, HoverPreview>,
+    images: &HashMap<String, Preview>,
+    size: (f32, f32),
+) -> Element<'a, Message> {
+    match crate::media::stream_key(&s.guild_id, &s.channel_id, &s.user_id)
+        .and_then(|k| hover.get(&k))
+        .and_then(HoverPreview::image_url)
+        .and_then(|url| images.get(url))
+    {
+        Some(Preview::Ready(h)) => iced::widget::image(h.clone())
+            .width(size.0)
+            .height(size.1)
+            .content_fit(iced::ContentFit::Cover)
+            .into(),
+        _ => container(text(t("Preview…", "Anteprima…")).size(11).color(pal::muted()))
+            .width(size.0)
+            .height(size.1)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center)
+            .style(rounded(pal::bg(), 6.0))
+            .into(),
+    }
+}

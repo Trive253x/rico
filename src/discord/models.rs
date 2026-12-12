@@ -247,6 +247,9 @@ pub struct VoiceState {
     /// Sharing the screen or a game (Go Live).
     #[serde(default)]
     pub self_stream: bool,
+    /// Webcam on.
+    #[serde(default)]
+    pub self_video: bool,
     #[serde(default)]
     pub member: Option<VoiceMember>,
 }
