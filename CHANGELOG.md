@@ -23,6 +23,12 @@ brackets are pull requests.
   field grows with it up to about ten lines, then scrolls. With the `@` list
   open, Enter and Tab still choose and the arrows move in the list; Esc no
   longer takes the cursor out of the field.
+- **Several streams at once**: up to 4 streams can be watched together,
+  live and side by side in the call view, each with its own sound on/off,
+  volume and ×; a click puts one in focus (big, the others live in a
+  corner), the grid button goes back to side by side. Watching another
+  stream no longer stops the one you were watching. Each stream is its own
+  connection and decoder (hence the limit of 4).
 - **Webcams and a call view like Discord's.** Joining a voice channel opens
   its call over the chat: the people as tiles with their webcam (or their
   picture), the streams in the middle; a click on a stream watches it in

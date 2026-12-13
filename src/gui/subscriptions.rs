@@ -37,7 +37,11 @@ impl Gui {
             }));
         }
         // The call view without a stream: Esc goes back to the chat.
-        if self.watch.is_none() && self.call_shown() && self.settings_panel.is_none() && !self.popup_open() {
+        if self.watching.is_empty()
+            && self.call_shown()
+            && self.settings_panel.is_none()
+            && !self.popup_open()
+        {
             subs.push(event::listen_with(|event, _status, _window| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key: keyboard::Key::Named(keyboard::key::Named::Escape),
@@ -65,7 +69,11 @@ impl Gui {
         }
         // The stream's controls go away when the mouse stays still: a timer
         // only while they are shown.
-        if self.watch.as_ref().is_some_and(watch::WatchUi::needs_idle_timer) {
+        if self
+            .watching
+            .current()
+            .is_some_and(watch::WatchUi::needs_idle_timer)
+        {
             subs.push(iced::time::every(std::time::Duration::from_millis(500)).map(|_| Message::WatchIdle));
         }
         if self.folder_editor.is_some() {
@@ -229,13 +237,18 @@ impl Gui {
         if self.settings.notifications && !self.demo && self.screen == Screen::Main {
             subs.push(Subscription::run(notify::events));
         }
-        // The stream connection, once Discord said where.
-        if let Some(w) = &self.watch {
-            let session = self.voice.as_ref().and_then(|v| v.session_id.as_deref());
+        // Each watched stream's connection, once Discord said where.
+        let session = self.voice.as_ref().and_then(|v| v.session_id.as_deref());
+        for w in self.watching.iter() {
             if let Some(server) = w.server_info(self.store.me_id().unwrap_or_default(), session) {
                 subs.push(keyed(
                     ("watch", w.attempt, server.endpoint.clone()),
-                    watch_stream(server, w.frames.sink(), self.settings.audio.clone()),
+                    watch_stream(
+                        w.stream.user_id.clone(),
+                        server,
+                        w.frames.sink(),
+                        self.settings.audio.clone(),
+                    ),
                 ));
             }
         }
@@ -313,7 +326,7 @@ impl Gui {
             && self.picker.is_none()
             && self.viewer.is_none()
             && self.profile.is_none()
-            && self.watch.is_none()
+            && self.watching.is_empty()
             && self.settings_panel.is_none()
             && self.stream_view.is_none()
             && self.folder_editor.is_none()
@@ -439,6 +452,7 @@ pub(super) fn voice_stream(
 
 /// Connection to a Go Live stream: audio and video; pictures go to `sink`.
 pub(super) fn watch_stream(
+    streamer: String,
     server: voice_net::VoiceServer,
     sink: crate::video::decoder::Sink,
     audio: AudioSettings,
@@ -460,7 +474,11 @@ pub(super) fn watch_stream(
         );
         let forward = async move {
             while let Some(ev) = rx.recv().await {
-                if output.send(Message::WatchVoice(ev)).await.is_err() {
+                if output
+                    .send(Message::WatchVoice(streamer.clone(), ev))
+                    .await
+                    .is_err()
+                {
                     break;
                 }
             }
