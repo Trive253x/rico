@@ -347,13 +347,16 @@ microphone off), then (`gui/watch.rs`):
   `video: true` and `streams: [{type: "video", rid: "100", quality: 100}]`;
   Select Protocol lists Opus and H.264 with `encode: true, decode: true`.
 - After op 4 the client sends op 12 with `video_ssrc: 0` (no webcam) and op
-  15 Media Sink Wants: `{"any": 100}` while the call view is on screen,
-  `{"any": 0}` otherwise (sent again whenever that changes). The server's op
+  15 Media Sink Wants `{"any": 100}`, always. Never `{"any": 0}`: the
+  server applies it to everything it forwards, the participants' voice
+  included, not to video alone (0.21.0-rc.1 went silent that way when the
+  call view closed). Video out of sight is received and dropped. The server's op
   12 maps each person to `video_ssrc` and `streams[].{ssrc, rtx_ssrc}`; an
   op 12 without SSRCs means their webcam stopped. Who has the webcam on also
   comes as `self_video` in voice states.
 - Received video is handled as for streams (below): one decoder per source,
-  started at its first frame and stopped when the view is hidden.
+  started at its first frame and stopped when the view is hidden (the
+  packets keep coming and are dropped before decoding).
 - Our webcam: op 4 on the main gateway with `self_video: true`, then op 12
   with our `video_ssrc`/`rtx_ssrc` (from Ready's `streams`, else the two
   SSRCs after ours) and one stream `{type: "video", rid: "100", active:

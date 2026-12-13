@@ -345,6 +345,9 @@ struct Shared {
     video: Option<Depacketizer>,
     ask_keyframe_after: Option<u64>,
     rtcp_nonce: u32,
+    /// Op 15 (Media Sink Wants) with `any: 0`: like Discord, nothing is
+    /// forwarded to the client any more, its participants' voice included.
+    wants_nothing: bool,
     /// The client offered to send H.264 (Select Protocol `codecs`): like
     /// Discord, video in a codec it did not offer is not taken.
     h264_offered: bool,
@@ -567,6 +570,10 @@ async fn handle(
                             replies.extend(announce(&mut out));
                         }
                     }
+                    // Media Sink Wants: `any: 0` silences everything.
+                    Some(15) => {
+                        lock(&shared).wants_nothing = d["any"].as_u64() == Some(0);
+                    }
                     // Select Protocol: transport key, then DAVE
                     Some(1) => {
                         let mode_name = d["data"]["mode"].as_str().unwrap_or_default();
@@ -688,7 +695,7 @@ async fn talk(udp: Arc<UdpSocket>, shared: Arc<Mutex<Shared>>) {
                 .as_ref()
                 .filter(|e| e.active)
                 .map_or(0, |e| e.participants.len());
-            if count == 0 {
+            if count == 0 || s.wants_nothing {
                 continue;
             }
             turn %= count;
