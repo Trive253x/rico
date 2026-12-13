@@ -27,8 +27,10 @@ brackets are pull requests.
   live and side by side in the call view, each with its own sound on/off,
   volume and ×; a click puts one in focus (big, the others live in a
   corner), the grid button goes back to side by side. Watching another
-  stream no longer stops the one you were watching. Each stream is its own
-  connection and decoder (hence the limit of 4).
+  stream no longer stops the one you were watching. The mini player shows
+  one of them, and its × stops them all (they all keep playing, their sound
+  included). Each stream is its own connection and decoder (hence the
+  limit of 4).
 - **Webcams and a call view like Discord's.** Joining a voice channel opens
   its call over the chat: the people as tiles with their webcam (or their
   picture), the streams in the middle; a click on a stream watches it in

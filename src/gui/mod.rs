@@ -681,10 +681,8 @@ pub enum Message {
     StreamVolume(f32),
     /// Stream volume up or down by 10% steps (arrow keys).
     StreamVolumeStep(i32),
-    /// Mutes or unmutes the stream's sound.
-    ToggleStreamSound,
-    /// Mutes or unmutes one of the streams watched side by side.
-    ToggleStreamSoundOf(String),
+    /// Mutes or unmutes a watched stream's sound (by its streamer).
+    ToggleStreamSound(String),
     /// An event of the connection of a watched stream (by its streamer).
     WatchVoice(String, VoiceEvent),
     /// Our own stream: opens the window to choose what to stream.
@@ -1349,7 +1347,6 @@ impl Gui {
             | Message::WatchStreamOf(..)
             | Message::StopWatching
             | Message::StopWatchingOf(..)
-            | Message::ToggleStreamSoundOf(..)
             | Message::FocusStream(..)
             | Message::WatchEscape
             | Message::ToggleFullscreen
@@ -1362,7 +1359,7 @@ impl Gui {
             | Message::ToggleWatchMembers
             | Message::StreamVolume(..)
             | Message::StreamVolumeStep(..)
-            | Message::ToggleStreamSound
+            | Message::ToggleStreamSound(..)
             | Message::WatchVoice(..)
             | Message::OpenGoLive
             | Message::GoLiveSources(..)

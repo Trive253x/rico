@@ -210,11 +210,9 @@ impl Gui {
         )
     }
 
-    /// Asks the previews of the other streams in the watched stream's
-    /// channel shown over the video (only missing or old ones, at most
-    /// [`watch::MAX_OTHER_STREAMS`]).
-    /// The previews of the streams the call view shows that are not
-    /// watched (those show live), a bounded number of them.
+    /// Asks the previews of the streams the call view shows that are not
+    /// watched (those show live): only missing or old ones, at most
+    /// [`watch::MAX_OTHER_STREAMS`].
     pub(super) fn other_stream_previews(&mut self) -> Task<Message> {
         if !self.call_shown() {
             return Task::none();
@@ -496,6 +494,22 @@ impl Gui {
     pub(super) fn stop_watching(&mut self) {
         for w in self.watching.take_all() {
             self.close_watch(w);
+        }
+    }
+
+    /// Stops watching one stream, from the side-by-side view or the window.
+    fn stop_watching_of(&mut self, user_id: &str) -> Task<Message> {
+        if let Some(w) = self.watching.remove(user_id) {
+            self.close_watch(w);
+        }
+        self.other_stream_previews()
+    }
+
+    /// The controls over the stream that the controls act on, shown again
+    /// as if the mouse had moved.
+    fn show_stream_controls(&mut self) {
+        if let Some(w) = self.watching.current_mut() {
+            w.mouse_moved(std::time::Instant::now());
         }
     }
 
@@ -849,9 +863,9 @@ impl Gui {
 
     /// The audio settings to the voice connections (call and stream).
     pub(super) fn push_audio(&self) {
-        for h in [self.voice.as_ref().and_then(|v| v.handle.as_ref())]
+        let call = self.voice.as_ref().and_then(|v| v.handle.as_ref());
+        for h in call
             .into_iter()
-            .flatten()
             .chain(self.watching.iter().filter_map(|w| w.handle.as_ref()))
         {
             h.set_audio(self.settings.audio.clone());
@@ -944,29 +958,25 @@ impl Gui {
             }
             Message::WatchStreamOf(s) => {
                 let task = self.watch_stream(s);
-                if let Some(w) = self.watching.current_mut() {
-                    w.mouse_moved(std::time::Instant::now());
-                }
+                self.show_stream_controls();
                 return Task::batch([task, self.other_stream_previews()]);
             }
             Message::StopWatching => {
+                // The mini player shows one stream but all of them play:
+                // its × stops them all.
+                if self.watching.minimized() {
+                    self.stop_watching();
+                    return Task::none();
+                }
                 let current = self.watching.current().map(|w| w.stream.user_id.clone());
-                if let Some(w) = current.and_then(|u| self.watching.remove(&u)) {
-                    self.close_watch(w);
+                if let Some(user) = current {
+                    return self.stop_watching_of(&user);
                 }
-                return self.other_stream_previews();
             }
-            Message::StopWatchingOf(user) => {
-                if let Some(w) = self.watching.remove(&user) {
-                    self.close_watch(w);
-                }
-                return self.other_stream_previews();
-            }
+            Message::StopWatchingOf(user) => return self.stop_watching_of(&user),
             Message::FocusStream(user) => {
                 self.watching.set_focus(user.as_deref());
-                if let Some(w) = self.watching.current_mut() {
-                    w.mouse_moved(std::time::Instant::now());
-                }
+                self.show_stream_controls();
                 return self.other_stream_previews();
             }
             // Esc: out of full screen, else to the mini player (watching
@@ -987,9 +997,7 @@ impl Gui {
             }
             Message::ExpandStream => {
                 self.watching.set_minimized(false);
-                if let Some(w) = self.watching.current_mut() {
-                    w.mouse_moved(std::time::Instant::now());
-                }
+                self.show_stream_controls();
                 return self.other_stream_previews();
             }
             Message::WatchMouseMoved => {
@@ -1039,16 +1047,9 @@ impl Gui {
                     self.stream_volume = w.volume;
                 }
             }
-            Message::ToggleStreamSound => {
-                if let Some(w) = self.watching.current_mut() {
-                    w.muted = !w.muted;
-                    w.apply_volume();
-                }
-            }
-            Message::ToggleStreamSoundOf(user) => {
+            Message::ToggleStreamSound(user) => {
                 if let Some(w) = self.watching.of_mut(&user) {
-                    w.muted = !w.muted;
-                    w.apply_volume();
+                    w.toggle_muted();
                 }
             }
             Message::WatchVoice(streamer, ev) => self.on_watch_voice(&streamer, ev),
