@@ -97,6 +97,7 @@ are disabled (owner's choice): their work runs on the Windows development PC.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1                                # before merging into main
+powershell -ExecutionPolicy Bypass -File scripts\test-installer.ps1                           # after changing installer\rico.iss (needs a release build)
 powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1 -Publish                       # fix release (0.x.PATCH)
 powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1 -Publish -Candidate -Confirmed # feature release candidate (v0.X.0-rc.N)
 powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1 -Publish -Confirmed            # feature release (v0.X.0)
