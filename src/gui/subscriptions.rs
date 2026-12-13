@@ -36,6 +36,16 @@ impl Gui {
                 _ => None,
             }));
         }
+        // The call view without a stream: Esc goes back to the chat.
+        if self.watch.is_none() && self.call_shown() && self.settings_panel.is_none() && !self.popup_open() {
+            subs.push(event::listen_with(|event, _status, _window| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::CloseCall),
+                _ => None,
+            }));
+        }
         // The `@` list: the arrows move in it, Tab chooses, Esc closes it
         // (Enter chooses through the message box).
         if self.mention.as_ref().is_some_and(|p| !p.items.is_empty()) {
@@ -291,7 +301,7 @@ impl Gui {
             } else if let Some(server) = v.server_info(self.store.me_id().unwrap_or_default()) {
                 subs.push(keyed(
                     ("voice", v.attempt, server.endpoint.clone()),
-                    voice_stream(server, self.settings.audio.clone()),
+                    voice_stream(server, self.settings.audio.clone(), v.cameras.sinks()),
                 ));
             }
         }
@@ -398,19 +408,22 @@ pub(super) fn gateway_stream(token: String) -> impl Stream<Item = Message> {
     })
 }
 
+/// Our voice channel's connection; the webcams' pictures go to `cameras`.
 pub(super) fn voice_stream(
     server: voice_net::VoiceServer,
     audio: AudioSettings,
+    cameras: voice_net::VideoSinks,
 ) -> impl Stream<Item = Message> {
     iced::stream::channel(64, move |mut output: Output| async move {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<VoiceEvent>();
-        let worker = voice_net::run(
+        let worker = voice_net::run_with_video(
             server,
             voice_net::VoiceOptions {
                 devices: true,
                 audio,
                 golive: None,
             },
+            Some((cameras, false)),
             tx,
         );
         let forward = async move {
@@ -442,7 +455,7 @@ pub(super) fn watch_stream(
                 audio,
                 golive: None,
             },
-            sink,
+            sink.map(|s| (voice_net::one_sink(s), true)),
             tx,
         );
         let forward = async move {

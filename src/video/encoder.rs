@@ -244,13 +244,23 @@ impl Drop for VideoEncoder {
 }
 
 impl VideoEncoder {
+    /// An encoder for a screen or a window (sharp text, few changes).
     pub fn start(quality: Quality) -> Result<Self> {
+        Self::start_for(quality, UsageType::ScreenContentRealTime)
+    }
+
+    /// An encoder for a webcam (a camera picture: noise, motion).
+    pub fn start_camera(quality: Quality) -> Result<Self> {
+        Self::start_for(quality, UsageType::CameraVideoRealTime)
+    }
+
+    fn start_for(quality: Quality, usage: UsageType) -> Result<Self> {
         let slot = Arc::new(Slot::default());
         let outbox = Outbox::new();
         let (s, o) = (slot.clone(), outbox.clone());
         std::thread::Builder::new()
             .name("video-encode".into())
-            .spawn(move || run(s, o, quality))?;
+            .spawn(move || run(s, o, quality, usage))?;
         Ok(Self { slot, outbox })
     }
 
@@ -259,9 +269,9 @@ impl VideoEncoder {
     }
 }
 
-fn config(quality: Quality) -> EncoderConfig {
+fn config(quality: Quality, usage: UsageType) -> EncoderConfig {
     EncoderConfig::new()
-        .usage_type(UsageType::ScreenContentRealTime)
+        .usage_type(usage)
         .rate_control_mode(RateControlMode::Bitrate)
         .bitrate(BitRate::from_bps(quality.bitrate()))
         .max_frame_rate(FrameRate::from_hz(quality.fps() as f32))
@@ -273,8 +283,8 @@ fn config(quality: Quality) -> EncoderConfig {
         ))
 }
 
-fn new_encoder(quality: Quality) -> Option<Encoder> {
-    match Encoder::with_api_config(OpenH264API::from_source(), config(quality)) {
+fn new_encoder(quality: Quality, usage: UsageType) -> Option<Encoder> {
+    match Encoder::with_api_config(OpenH264API::from_source(), config(quality, usage)) {
         Ok(e) => Some(e),
         Err(e) => {
             warn!("video: encoder not available: {e}");
@@ -303,7 +313,7 @@ fn encode(encoder: &mut Encoder, picture: &Yuv, keyframe: bool) -> Option<(Vec<u
     (!data.is_empty()).then_some((data, matches!(kind, FrameType::IDR | FrameType::I)))
 }
 
-fn run(slot: Arc<Slot>, outbox: Arc<Outbox>, quality: Quality) {
+fn run(slot: Arc<Slot>, outbox: Arc<Outbox>, quality: Quality, usage: UsageType) {
     let interval = Duration::from_secs(1) / quality.fps().max(1);
     let start = Instant::now();
     let mut encoder: Option<Encoder> = None;
@@ -344,7 +354,7 @@ fn run(slot: Arc<Slot>, outbox: Arc<Outbox>, quality: Quality) {
         }
         next_at = Instant::now() + interval;
         if encoder.is_none() {
-            encoder = new_encoder(quality);
+            encoder = new_encoder(quality, usage);
             last_keyframe = None;
         }
         let Some(enc) = encoder.as_mut() else { return };

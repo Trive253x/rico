@@ -15,6 +15,20 @@ brackets are pull requests.
   field grows with it up to about ten lines, then scrolls. With the `@` list
   open, Enter and Tab still choose and the arrows move in the list; Esc no
   longer takes the cursor out of the field.
+- **Webcams and a call view like Discord's.** Joining a voice channel opens
+  its call over the chat: the people as tiles with their webcam (or their
+  picture), the streams in the middle; a click on a stream watches it in
+  the middle, with the people kept on the left. The **webcam button** sends
+  your own webcam (Windows: the default camera through
+  `Windows.Media.Capture`, shared with other programs, 720p at 30 fps,
+  H.264, end-to-end encrypted with DAVE like the voice). The camera opens
+  only on that click and is released when turned off, when leaving the
+  channel or closing Rico. The others' webcams are asked for (op 15) and
+  decoded only while the call view is on screen: in the chat they cost no
+  CPU; at most 8 video sources per connection, one decoder thread each.
+  The call connection now announces video and H.264 to the voice server,
+  as Discord's clients do. Demo: people with a webcam show a moving test
+  picture, yours is the test picture too.
 
 ## 0.20.2 — 2026-12-08
 

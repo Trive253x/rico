@@ -1095,11 +1095,11 @@ fn stream_window_people_and_full_screen() {
         .get("902")
         .is_some_and(|f| f.muted() && !f.deafened()));
     assert!(gui.store.voice_status.get("901").is_some_and(|f| !f.muted()));
-    // Theatre view: the video fills the window, the people on request.
-    assert!(!gui.watch_members);
+    // The people on the left; the people button hides them.
+    assert!(gui.watch_members);
     let _ = gui.view();
     let _ = gui.update(Message::ToggleWatchMembers);
-    assert!(gui.watch_members);
+    assert!(!gui.watch_members);
     let _ = gui.view();
     let _ = gui.update(Message::ToggleWatchMembers);
     // The stream already watched: nothing restarts.
@@ -2133,4 +2133,62 @@ fn message_box_keys() {
         keys(press(key::Named::Enter, Modifiers::empty())),
         Some(Binding::Custom(Message::Send))
     ));
+}
+
+#[test]
+fn the_call_view_opens_with_the_channel_and_closes_with_the_chat() {
+    let mut gui = demo();
+    assert!(!gui.call_shown());
+    // Joining a voice channel opens its call, over the chat.
+    let _ = gui.update(Message::JoinVoice("1021".into()));
+    assert!(gui.call_shown());
+    let _ = gui.view();
+    // 902 has the webcam on: the demo gives them a moving picture.
+    let v = gui.voice.as_ref().unwrap();
+    assert!(gui.store.voice_status.get("902").is_some_and(|f| f.video));
+    assert_eq!(v.cameras.users(), ["902"]);
+    // Back to the chat, and back to the call (the channel or the panel).
+    let _ = gui.update(Message::CloseCall);
+    assert!(!gui.call_shown());
+    let _ = gui.update(Message::OpenCall);
+    assert!(gui.call_shown());
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    assert!(!gui.call_shown());
+    // Watching a stream shows the call; stopping stays in it.
+    let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
+        guild_id: "100".into(),
+        channel_id: "1021".into(),
+        user_id: "901".into(),
+    }));
+    assert!(gui.call_shown());
+    let _ = gui.view();
+    let _ = gui.update(Message::StopWatching);
+    assert!(gui.call_shown());
+    let _ = gui.view();
+    // Nobody streaming: the people as big tiles.
+    gui.store.streaming.clear();
+    let _ = gui.view();
+    // Leaving the channel closes it.
+    let _ = gui.update(Message::LeaveVoice);
+    assert!(!gui.call_shown());
+    let _ = gui.update(Message::OpenCall);
+    assert!(!gui.call_shown());
+}
+
+#[test]
+fn a_stream_we_cannot_watch_does_not_open_the_call() {
+    let mut gui = demo();
+    let _ = gui.update(Message::JoinVoice("1021".into()));
+    let _ = gui.update(Message::CloseCall);
+    assert!(!gui.call_shown());
+    // The meeting room is locked for us: refused, and the chat stays.
+    assert!(!gui.store.can_connect("1023"));
+    let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
+        guild_id: "100".into(),
+        channel_id: "1023".into(),
+        user_id: "903".into(),
+    }));
+    assert!(gui.watch.is_none());
+    assert!(!gui.call_shown());
+    assert!(gui.status.as_ref().is_some_and(|(_, error)| *error));
 }

@@ -52,6 +52,9 @@ in the top bar or on the login screen, or `--lang it`).
 | Stream window like Discord's: people of the channel on the left, full screen | ✅ tested on Discord |
 | Stream window "theatre" (video over the whole window, controls that hide) and mini player over the chat (Esc) | ✅ from 0.20.0, tested in the demo |
 | Streaming your screen or a window (Go Live), with the program's sound | ✅ tested in the demo and on Discord (watched from the official client) |
+| Call view like Discord's: people as tiles with their webcam, streams in the middle | ✅ from 0.21.0, tested in the demo |
+| Webcams: seeing the others' | 🧪 from 0.21.0, tested in the demo, not yet on Discord |
+| Webcams: sending yours (Windows) | 🧪 from 0.21.0, tested in the demo and against the test server, not yet on Discord |
 | User profiles: account and server profile (banner, bio, pronouns, roles, member since) | ✅ |
 | English or Italian interface | ✅ |
 | Per-channel permissions: hidden channels, read-only channels, voice channels you cannot join | ✅ |
@@ -180,7 +183,8 @@ The full list, in order and with the reasons, is in
 
 - **Features**: animated avatars; blocking people, nicknames for
   friends, invites;
-  threads, forums, pins, search; stickers and bot commands; the webcam;
+  threads, forums, pins, search; stickers and bot commands; the webcam on
+  Linux;
   server management; the terminal interface at the level of the
   graphical one.
 - **Releases**: signed installer, Linux packages in the releases, macOS
@@ -232,8 +236,8 @@ through ALSA, which on most desktops leads to PipeWire or PulseAudio; it is
 built and should work, but nobody has tried a call yet), the token stays in
 the kernel keyring only until reboot (then you sign in again), Rico does not
 update itself (install the new package), and desktop notifications,
-push-to-talk while Rico is in the background and streaming your screen are
-Windows only.
+push-to-talk while Rico is in the background, streaming your screen and
+sending your webcam are Windows only (seeing the others' webcams works).
 
 ## Usage
 
@@ -338,6 +342,24 @@ In the GUI:
   the mini player makes it big again, × stops watching (you stay in the
   channel). When several people stream in the channel, their previews are
   on the right of the video: a click switches to that stream;
+- joining a voice channel (or clicking it, or the **grid button** in the
+  call panel, while you are in it) opens its **call** over the chat, like on
+  Discord: the people of the channel as tiles, each with their webcam or
+  their picture (green border while speaking, the microphone or sound off,
+  LIVE for who is streaming; right click: their menu), and the streams in
+  the middle (their preview; a click watches one, which then fills the
+  middle while the people stay on the left; "Stop watching" comes back
+  here). With nobody streaming the people fill the middle. **Back to the
+  chat** (or Esc) closes it; you stay in the channel. The others' webcams
+  are asked for and decoded only while this view is on screen;
+- the **webcam button** (in the call's controls) turns your webcam on: the
+  system's default camera, shared with other programs, 1280×720 at 30
+  frames per second, end-to-end encrypted like the voice. Nothing is
+  captured before that click; your own tile shows what you send. A second
+  click, leaving the channel or closing Rico turns it off and releases the
+  camera (Windows' camera light goes off). If Windows does not let desktop
+  apps use the camera (Settings › Privacy › Camera), Rico says so. Windows
+  only for now; in the demo it sends a test picture;
 - in a voice channel the **screen button** (next to the sound) streams your
   screen or a window: choose what, the quality and whether the sound goes
   too, then **Go Live**. Nothing is captured before that click. While you

@@ -322,6 +322,7 @@ impl Store {
                     self_deaf: v.self_deaf,
                     mute: v.mute,
                     deaf: v.deaf,
+                    video: v.self_video,
                 },
             );
             if v.self_stream {
@@ -1507,6 +1508,8 @@ pub struct VoiceFlags {
     pub self_deaf: bool,
     pub mute: bool,
     pub deaf: bool,
+    /// Webcam on.
+    pub video: bool,
 }
 
 impl VoiceFlags {
@@ -1581,6 +1584,7 @@ mod tests {
                 self_deaf,
                 mute,
                 deaf,
+                video: false,
             }
             .marks()
         };

@@ -213,17 +213,179 @@ impl Gui {
     /// Asks the previews of the other streams in the watched stream's
     /// channel shown over the video (only missing or old ones, at most
     /// [`watch::MAX_OTHER_STREAMS`]).
+    /// The previews of the streams the call view shows (not the one
+    /// watched), a bounded number of them.
     pub(super) fn other_stream_previews(&mut self) -> Task<Message> {
-        let Some(w) = self.watch.as_ref().filter(|w| !w.minimized) else {
+        if !self.call_shown() {
             return Task::none();
+        }
+        let streams = match (&self.watch, &self.voice) {
+            (Some(w), _) => watch::other_streams(w, &self.store),
+            (None, Some(v)) => call::channel_streams(&self.store, &v.guild_id, &v.channel_id),
+            (None, None) => Vec::new(),
         };
-        let others = watch::other_streams(w, &self.store);
-        let tasks: Vec<_> = others
+        let tasks: Vec<_> = streams
             .into_iter()
             .take(watch::MAX_OTHER_STREAMS)
             .map(|s| self.hover_stream(s))
             .collect();
         Task::batch(tasks)
+    }
+
+    /// Our webcam on or off. Only this click opens the camera; leaving the
+    /// call (or switching channel) drops it, which releases the camera.
+    fn toggle_camera(&mut self) {
+        if self.voice.as_ref().is_some_and(|v| v.camera.is_some()) {
+            self.stop_camera();
+            return;
+        }
+        let Some(v) = self.voice.as_mut() else { return };
+        // Video in a voice channel needs the same permission as Go Live.
+        if !self.store.can(&v.channel_id, permissions::STREAM)
+            || !matches!(v.status, voice::Status::Connected(_))
+        {
+            return;
+        }
+        let Some(handle) = v.handle.clone() else { return };
+        let me = self.store.me_id().map(str::to_string);
+        let preview = me.as_deref().and_then(|me| v.cameras.sink_for(me));
+        match crate::capture::start_camera(v.demo, preview) {
+            Ok(running) => {
+                handle.set_camera(Some(voice_net::CameraFeed {
+                    outbox: running.outbox(),
+                    quality: crate::capture::CAMERA_QUALITY,
+                }));
+                v.camera = Some(running);
+                v.audio_error = None;
+                tracing::info!("camera: on");
+                self.announce_camera(true);
+            }
+            Err(e) => v.audio_error = Some(tf!("Webcam: {e:#}", "Webcam: {e:#}")),
+        }
+    }
+
+    /// Turns our webcam off: no more frames, the camera released, and
+    /// Discord told.
+    pub(super) fn stop_camera(&mut self) {
+        let Some(v) = self.voice.as_mut() else { return };
+        let Some(running) = v.camera.take() else { return };
+        drop(running);
+        if let Some(h) = &v.handle {
+            h.set_camera(None);
+        }
+        if let Some(me) = self.store.me_id() {
+            v.cameras.forget(me);
+        }
+        tracing::info!("camera: off");
+        self.announce_camera(false);
+    }
+
+    /// Our voice state with the webcam on or off (in the demo, only here).
+    fn announce_camera(&mut self, on: bool) {
+        let Some(v) = self.voice.as_ref() else { return };
+        if v.demo {
+            if let Some(me) = self.store.me_id().map(str::to_string) {
+                if let Some(flags) = self.store.voice_status.get_mut(&me) {
+                    flags.video = on;
+                }
+            }
+        } else if let Some(link) = &self.gateway_link {
+            link.voice_state_with_video(Some(v.guild_id.clone()), Some(v.channel_id.clone()), on);
+        }
+    }
+
+    /// The call view is on screen: a watched stream (not in the mini
+    /// player), or our voice channel's call.
+    pub(super) fn call_shown(&self) -> bool {
+        self.screen == Screen::Main
+            && match &self.watch {
+                Some(w) => !w.minimized,
+                None => self.call_open && self.voice.is_some(),
+            }
+    }
+
+    pub(super) fn view_call(&self) -> Element<'_, Message> {
+        let voice = self.voice.as_ref();
+        let can = |perm| voice.is_some_and(|v| self.store.can(&v.channel_id, perm));
+        let stage = self.watch.as_ref().filter(|w| !w.minimized).map(|w| {
+            watch::stage(
+                w,
+                &self.store,
+                voice,
+                can(permissions::SPEAK),
+                &self.small_images,
+                &self.hover_previews,
+                watch::WindowLayout {
+                    fullscreen: self.fullscreen,
+                    members: self.watch_members,
+                    can_video: can(permissions::STREAM),
+                },
+            )
+        });
+        match voice {
+            Some(v) => call::view(
+                call::Context {
+                    store: &self.store,
+                    voice: v,
+                    images: &self.small_images,
+                    hover: &self.hover_previews,
+                    audio: &self.settings.audio,
+                    watched: self.watch.as_ref().map(|w| w.stream.user_id.as_str()),
+                    me: self.store.me_id(),
+                    can_speak: can(permissions::SPEAK),
+                    can_stream: can(permissions::STREAM),
+                    live: self.golive.is_some(),
+                },
+                stage,
+                self.watch_members,
+            ),
+            // Still joining the stream's channel: the stream alone.
+            None => opaque(
+                container(stage.unwrap_or_else(|| Space::new().into()))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(fill(iced::Color::BLACK)),
+            ),
+        }
+    }
+
+    /// Tells the voice connection whether the webcams are on screen (out of
+    /// sight they are neither asked for nor decoded), and keeps a picture
+    /// slot only for whoever has the webcam on in our channel.
+    pub(super) fn sync_video_shown(&mut self) {
+        let shown = self.call_shown();
+        let Some(v) = self.voice.as_mut() else { return };
+        if shown {
+            let store = &self.store;
+            let channel = &v.channel_id;
+            let me = store.me_id();
+            let ours = v.camera.is_some();
+            let with_camera = |u: &str| {
+                (ours && me == Some(u))
+                    || (store.voice.get(u).is_some_and(|(_, c)| c == channel)
+                        && store.voice_status.get(u).is_some_and(|f| f.video))
+            };
+            v.cameras.keep_only(with_camera);
+            if v.demo {
+                let users: Vec<String> = store
+                    .voice_members(channel)
+                    .into_iter()
+                    .map(|(u, _)| u)
+                    .filter(|u| with_camera(u))
+                    .collect();
+                v.cameras.demo(&users);
+            }
+        }
+        if v.video_shown == shown {
+            return;
+        }
+        let Some(h) = &v.handle else { return };
+        h.show_video(shown);
+        v.video_shown = shown;
+        if !shown {
+            // Old pictures would show until the next keyframe.
+            v.cameras.keep_only(|_| false);
+        }
     }
 
     /// Closes our voice connection without telling Discord we left.
@@ -266,6 +428,8 @@ impl Gui {
         let Some(key) = self.store.stream_key(&s.user_id) else {
             return Task::none();
         };
+        // Stopping later goes back to the call, not to the chat.
+        self.call_open = true;
         self.stop_watching();
         // Into the channel first: switching channel stops any other stream.
         if self.voice.as_ref().is_none_or(|v| v.channel_id != s.channel_id) {
@@ -508,6 +672,7 @@ impl Gui {
     }
 
     pub(super) fn leave_voice(&mut self) {
+        self.call_open = false;
         self.stop_golive(None);
         self.stop_watching();
         let Some(v) = self.voice.take() else { return };
@@ -598,7 +763,17 @@ impl Gui {
                     v.speaking.remove(&user_id);
                 }
             }
-            VoiceEvent::Stats(stats) => v.stats = stats,
+            VoiceEvent::Stats(stats) => {
+                v.stats = stats;
+                // The camera stopped on its own (unplugged, taken, refused).
+                if v.camera.as_ref().is_some_and(crate::capture::Running::has_ended) {
+                    let error = v.camera.as_ref().and_then(crate::capture::Running::error);
+                    self.stop_camera();
+                    if let (Some(v), Some(e)) = (self.voice.as_mut(), error) {
+                        v.audio_error = Some(e);
+                    }
+                }
+            }
             VoiceEvent::Encryption(e) => v.encryption = e,
             VoiceEvent::Microphone(on) => {
                 v.mic_on = on;
@@ -654,8 +829,17 @@ impl Gui {
     /// The calls messages of `Gui::handle`.
     pub(super) fn handle_calls(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::JoinVoice(channel_id) => self.join_voice(channel_id),
+            Message::JoinVoice(channel_id) => {
+                self.join_voice(channel_id);
+                return self.handle_calls(Message::OpenCall);
+            }
             Message::LeaveVoice => self.leave_voice(),
+            Message::OpenCall => {
+                self.call_open = self.voice.is_some();
+                return self.other_stream_previews();
+            }
+            Message::CloseCall => self.call_open = false,
+            Message::ToggleCamera => self.toggle_camera(),
             Message::ToggleMicrophone => {
                 // Only an explicit click turns the microphone on, and only
                 // where the channel lets us speak (turning it off is always fine).

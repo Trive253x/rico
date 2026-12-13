@@ -659,6 +659,26 @@ pub fn server(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Styl
     }
 }
 
+/// A card that is a button (a stream's preview): `rest` behind it, the
+/// hover colour under the mouse.
+pub fn card_button(rest: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: Some(
+            match status {
+                button::Status::Hovered | button::Status::Pressed => pal::hover(),
+                _ => rest,
+            }
+            .into(),
+        ),
+        border: Border {
+            radius: 10.0.into(),
+            ..Default::default()
+        },
+        text_color: pal::text(),
+        ..Default::default()
+    }
+}
+
 pub fn primary(_: &Theme, status: button::Status) -> button::Style {
     let background = match status {
         button::Status::Hovered | button::Status::Pressed => Color {

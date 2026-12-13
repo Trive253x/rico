@@ -130,3 +130,15 @@ pub fn icon<'a>(handle: &LazyLock<svg::Handle>, size: f32, color: Color) -> Svg<
         .height(Length::Fixed(size))
         .style(move |_, _| svg::Style { color: Some(color) })
 }
+icon!(
+    GRID,
+    r##"<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/>"##
+);
+icon!(
+    CAMERA,
+    r##"<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21.5 7v10l-6-3.5"/>"##
+);
+icon!(
+    CAMERA_OFF,
+    r##"<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21.5 7v10l-6-3.5"/><path d="M3 3l18 18" stroke-width="2.4"/>"##
+);

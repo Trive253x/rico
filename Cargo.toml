@@ -158,6 +158,18 @@ global-hotkey = "0.10"
 # already used) and the registry key that names them "Rico".
 tauri-winrt-notification = "0.8"
 windows-registry = "0.6"
+# The webcam in calls (Windows.Media.Capture, WinRT), on the `windows` crate
+# windows-capture already brings: only the features it needs, safe calls,
+# no `unsafe` of ours. Only `capture::camera` uses it. Approved by the owner
+# (2026-12-11).
+windows = { version = "0.62", features = [
+    "Foundation_Collections",
+    "Graphics_Imaging",
+    "Media_Capture",
+    "Media_Capture_Frames",
+    "Media_MediaProperties",
+    "Storage_Streams",
+] }
 # A 1 ms system timer during calls (timeBeginPeriod in winmm.dll): the 20 ms
 # voice timer fired late without it. The version already in the tree; only
 # this feature. Rico's one `unsafe` (src/audio/timer.rs), approved by the
