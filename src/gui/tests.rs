@@ -1179,7 +1179,8 @@ fn stream_window_people_and_full_screen() {
     let _ = gui.update(Message::LeaveVoice);
     assert!(gui.watching.is_empty());
     assert!(!gui.fullscreen);
-    // The mini player's × stops watching.
+    // The mini player's × stops watching: every stream, since it shows
+    // one but all of them play (their sound included).
     let _ = gui.update(Message::JoinVoice("1021".into()));
     let _ = gui.update(Message::OpenStreamPreview(stream::StreamRef {
         guild_id: "100".into(),
@@ -1187,7 +1188,21 @@ fn stream_window_people_and_full_screen() {
         user_id: "901".into(),
     }));
     let _ = gui.update(Message::WatchStream);
+    let _ = gui.update(Message::WatchStreamOf(others[0].clone()));
+    assert_eq!(gui.watching.len(), 2);
     let _ = gui.update(Message::MinimizeStream);
+    let _ = gui.update(Message::StopWatching);
+    assert!(gui.watching.is_empty(), "streams left playing out of sight");
+    // Big, "Stop watching" stops only the one in focus.
+    let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
+        guild_id: "100".into(),
+        channel_id: "1021".into(),
+        user_id: "901".into(),
+    }));
+    let _ = gui.update(Message::WatchStreamOf(others[0].clone()));
+    let _ = gui.update(Message::FocusStream(Some("902".into())));
+    let _ = gui.update(Message::StopWatching);
+    assert!(gui.watching.watches("901") && !gui.watching.watches("902"));
     let _ = gui.update(Message::StopWatching);
     assert!(gui.watching.is_empty());
     // Without a stream, F11 does nothing.

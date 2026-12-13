@@ -950,6 +950,12 @@ impl Gui {
                 return Task::batch([task, self.other_stream_previews()]);
             }
             Message::StopWatching => {
+                // The mini player shows one stream but all of them play:
+                // its × stops them all.
+                if self.watching.minimized() {
+                    self.stop_watching();
+                    return Task::none();
+                }
                 let current = self.watching.current().map(|w| w.stream.user_id.clone());
                 if let Some(w) = current.and_then(|u| self.watching.remove(&u)) {
                     self.close_watch(w);
