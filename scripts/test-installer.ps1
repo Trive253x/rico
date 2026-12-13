@@ -31,11 +31,13 @@ $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) "$link.lnk"
 $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$link\$link.lnk"
 $work = Join-Path $env:TEMP 'rico-installer-test'
 
+# Where the local CI looks for it, then the PATH (scoop, winget).
 $iscc = @(
     (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
     (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
     (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { $iscc = (Get-Command ISCC -ErrorAction SilentlyContinue).Source }
 if (-not $iscc) { Write-Host 'Inno Setup 6 not found'; Write-Host 'INSTALLER TEST: FAILED'; exit 1 }
 foreach ($f in 'rico.exe', 'rico-tui.exe') {
     if (-not (Test-Path "target\release\$f")) {
