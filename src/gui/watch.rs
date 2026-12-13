@@ -154,6 +154,126 @@ pub struct WatchUi {
     pub track_moves: bool,
 }
 
+/// Most streams watched at once: each one is a connection and a decoder.
+pub const MAX_WATCHED: usize = 4;
+
+/// The streams being watched, side by side or one in focus (big, the
+/// others small); each with its own connection, sound and volume.
+#[derive(Default)]
+pub struct Watching {
+    list: Vec<WatchUi>,
+    /// Who streams the one in focus; none: all side by side.
+    focus: Option<String>,
+}
+
+impl Watching {
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &WatchUi> {
+        self.list.iter()
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut WatchUi> {
+        self.list.iter_mut()
+    }
+
+    /// The one in focus, if any.
+    pub fn focused(&self) -> Option<&WatchUi> {
+        let user = self.focus.as_deref()?;
+        self.list.iter().find(|w| w.stream.user_id == user)
+    }
+
+    /// The one shown big: in focus, or the only one (two or more without
+    /// a focus play side by side).
+    pub fn big(&self) -> Option<&WatchUi> {
+        self.focused()
+            .or_else(|| self.list.first().filter(|_| self.list.len() == 1))
+            .filter(|w| !w.minimized)
+    }
+
+    /// The one the controls act on: in focus, else the first.
+    pub fn current(&self) -> Option<&WatchUi> {
+        self.focused().or_else(|| self.list.first())
+    }
+
+    pub fn current_mut(&mut self) -> Option<&mut WatchUi> {
+        let i = self
+            .focus
+            .as_deref()
+            .and_then(|u| self.list.iter().position(|w| w.stream.user_id == u))
+            .unwrap_or(0);
+        self.list.get_mut(i)
+    }
+
+    /// Whoever streams it.
+    pub fn of(&self, user_id: &str) -> Option<&WatchUi> {
+        self.list.iter().find(|w| w.stream.user_id == user_id)
+    }
+
+    pub fn of_mut(&mut self, user_id: &str) -> Option<&mut WatchUi> {
+        self.list.iter_mut().find(|w| w.stream.user_id == user_id)
+    }
+
+    /// By Discord's stream key (gateway events).
+    pub fn by_key_mut(&mut self, key: &str) -> Option<&mut WatchUi> {
+        self.list.iter_mut().find(|w| w.key == key)
+    }
+
+    pub fn watches(&self, user_id: &str) -> bool {
+        self.of(user_id).is_some()
+    }
+
+    /// Another stream, side by side with the others; `false` (not added)
+    /// at [`MAX_WATCHED`].
+    pub fn add(&mut self, w: WatchUi) -> bool {
+        if self.list.len() >= MAX_WATCHED {
+            return false;
+        }
+        // From the mini player: back big, with the new one.
+        self.set_minimized(false);
+        self.list.push(w);
+        true
+    }
+
+    pub fn remove(&mut self, user_id: &str) -> Option<WatchUi> {
+        let i = self.list.iter().position(|w| w.stream.user_id == user_id)?;
+        if self.focus.as_deref() == Some(user_id) {
+            self.focus = None;
+        }
+        Some(self.list.remove(i))
+    }
+
+    pub fn take_all(&mut self) -> Vec<WatchUi> {
+        self.focus = None;
+        std::mem::take(&mut self.list)
+    }
+
+    /// One stream big (the others small), or `None`: all side by side.
+    pub fn set_focus(&mut self, user_id: Option<&str>) {
+        self.focus = user_id.filter(|u| self.watches(u)).map(str::to_string);
+    }
+
+    /// In the mini player (only the current one shows there).
+    pub fn minimized(&self) -> bool {
+        self.list.first().is_some_and(|w| w.minimized)
+    }
+
+    pub fn set_minimized(&mut self, on: bool) {
+        for w in &mut self.list {
+            w.minimized = on;
+            if on {
+                w.controls_shown = false;
+            }
+        }
+    }
+}
+
 impl WatchUi {
     pub fn new(stream: StreamRef, key: String, demo: bool, volume: f32) -> Self {
         Self {
@@ -263,8 +383,11 @@ pub struct WindowLayout {
     pub fullscreen: bool,
     /// The people of the channel on the left.
     pub members: bool,
-    /// We may turn our webcam on in the call.
+    /// We may speak, and turn our webcam on, in the call.
+    pub can_speak: bool,
     pub can_video: bool,
+    /// How many streams we watch (two or more: "side by side" is offered).
+    pub watched: usize,
 }
 
 /// The stream window, "theatre" style: the video fills the window; over it,
@@ -277,9 +400,9 @@ pub struct WindowLayout {
 /// `voice`: our voice channel connection; `can_speak`: we may talk there.
 pub fn stage<'a>(
     w: &'a WatchUi,
+    watching: &'a Watching,
     store: &'a Store,
     voice: Option<&'a VoiceUi>,
-    can_speak: bool,
     images: &'a HashMap<String, Preview>,
     hover: &'a HashMap<String, stream_ui::HoverPreview>,
     layout: WindowLayout,
@@ -301,13 +424,13 @@ pub fn stage<'a>(
 
     let mut stage = stack![video];
     if w.overlays_visible() {
-        let controls = mouse_area(controls(w, voice, can_speak, layout))
+        let controls = mouse_area(controls(w, voice, layout))
             .on_enter(Message::WatchControls(true))
             .on_exit(Message::WatchControls(false));
         let mut right = column![channel_card(w, store, images)]
             .spacing(10)
             .align_x(iced::alignment::Horizontal::Right);
-        if let Some(others) = others_strip(w, store, images, hover) {
+        if let Some(others) = others_strip(w, watching, store, images, hover) {
             right = right.push(others);
         }
         stage = stage.push(
@@ -462,6 +585,7 @@ fn channel_card<'a>(
 /// name; a click watches that one instead. `None` with no other stream.
 fn others_strip<'a>(
     w: &'a WatchUi,
+    watching: &'a Watching,
     store: &'a Store,
     images: &'a HashMap<String, Preview>,
     hover: &'a HashMap<String, stream_ui::HoverPreview>,
@@ -485,7 +609,20 @@ fn others_strip<'a>(
             || t("someone", "qualcuno").into(),
             |u| store.name_in(Some(&other.guild_id), u),
         );
-        let picture = stream_ui::preview_picture(other, hover, images, OTHER_PREVIEW);
+        // Also watched: live, and a click puts it in focus.
+        let live = watching.of(&other.user_id);
+        let picture: Element<'a, Message> = match live {
+            Some(o) => container(VideoView::new(o.frames.clone()).cover())
+                .width(OTHER_PREVIEW.0)
+                .height(OTHER_PREVIEW.1)
+                .clip(true)
+                .into(),
+            None => stream_ui::preview_picture(other, hover, images, OTHER_PREVIEW),
+        };
+        let press = match live {
+            Some(o) => Message::FocusStream(Some(o.stream.user_id.clone())),
+            None => Message::WatchStreamOf(other.clone()),
+        };
         let card = column![
             picture,
             row![
@@ -505,7 +642,7 @@ fn others_strip<'a>(
         col = col.push(
             iced::widget::button(card)
                 .padding(6)
-                .on_press(Message::WatchStreamOf(other.clone()))
+                .on_press(press)
                 .style(card_button(iced::Color::TRANSPARENT)),
         );
     }
@@ -681,16 +818,13 @@ fn stream_sound_button<'a>(w: &WatchUi, voice: Option<&VoiceUi>, size: f32) -> E
 }
 
 /// The controls floating over the bottom of the video.
-fn controls<'a>(
-    w: &'a WatchUi,
-    voice: Option<&'a VoiceUi>,
-    can_speak: bool,
-    layout: WindowLayout,
-) -> Element<'a, Message> {
+fn controls<'a>(w: &'a WatchUi, voice: Option<&'a VoiceUi>, layout: WindowLayout) -> Element<'a, Message> {
     let WindowLayout {
         fullscreen,
         members: members_shown,
+        can_speak,
         can_video,
+        watched,
     } = layout;
     let separator = || container(rule::vertical(1)).height(28);
     let mut bar = row![].spacing(8).align_y(Vertical::Center);
@@ -742,6 +876,19 @@ fn controls<'a>(
         Some(Message::ToggleWatchMembers),
         CONTROL,
     ));
+    if watched > 1 {
+        bar = bar.push(control_button(
+            &icons::GRID,
+            Control::On,
+            t(
+                "All the streams you watch side by side",
+                "Tutte le dirette che guardi affiancate",
+            )
+            .into(),
+            Some(Message::FocusStream(None)),
+            CONTROL,
+        ));
+    }
     bar = bar.push(control_button(
         &icons::MINI_PLAYER,
         Control::On,
@@ -1029,4 +1176,53 @@ pub fn demo_feed(frames: &Arc<FrameSlot>) {
                 std::thread::sleep(POLL);
             }
         });
+}
+
+#[cfg(test)]
+mod watching_tests {
+    use super::*;
+
+    fn watch_of(user: &str) -> WatchUi {
+        WatchUi::new(
+            StreamRef {
+                guild_id: "1".into(),
+                channel_id: "2".into(),
+                user_id: user.into(),
+            },
+            format!("guild:1:2:{user}"),
+            true,
+            1.0,
+        )
+    }
+
+    #[test]
+    fn several_streams_side_by_side_one_in_focus_and_a_limit() {
+        let mut w = Watching::default();
+        for user in ["a", "b", "c", "d"] {
+            assert!(w.add(watch_of(user)));
+        }
+        // One more than the limit: refused (a connection and a decoder each).
+        assert!(!w.add(watch_of("e")));
+        assert_eq!(w.len(), MAX_WATCHED);
+        // No focus: the controls act on the first.
+        assert!(w.focused().is_none());
+        assert_eq!(w.current().unwrap().stream.user_id, "a");
+        w.set_focus(Some("c"));
+        assert_eq!(w.current().unwrap().stream.user_id, "c");
+        // Not watched: no focus.
+        w.set_focus(Some("zzz"));
+        assert!(w.focused().is_none());
+        w.set_focus(Some("c"));
+        // Stopping the one in focus: side by side again.
+        assert!(w.remove("c").is_some());
+        assert!(w.focused().is_none());
+        assert!(w.by_key_mut("guild:1:2:d").is_some());
+        // The mini player holds them all; a new one brings them back.
+        w.set_minimized(true);
+        assert!(w.minimized());
+        assert!(w.add(watch_of("e")));
+        assert!(!w.minimized());
+        assert_eq!(w.take_all().len(), 4);
+        assert!(w.is_empty());
+    }
 }

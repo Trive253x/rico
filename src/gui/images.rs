@@ -185,8 +185,8 @@ impl Gui {
                 }
             }
         }
-        // The people next to the stream being watched.
-        if let Some(w) = &self.watch {
+        // The people next to the streams being watched (one channel).
+        if let Some(w) = self.watching.current() {
             for (user, _) in self.store.voice_members(&w.stream.channel_id) {
                 if let Some(url) = self.store.avatar_url(Some(&w.stream.guild_id), &user, AVATAR_PX) {
                     wanted.push(as_avatar(url));

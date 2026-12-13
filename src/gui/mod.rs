@@ -653,7 +653,12 @@ pub enum Message {
     /// Another stream of the same voice channel, from the people list of the
     /// stream window.
     WatchStreamOf(stream::StreamRef),
+    /// Stops the stream in focus (or the only one).
     StopWatching,
+    /// Stops one of the streams watched side by side.
+    StopWatchingOf(String),
+    /// One stream big (the others small), or all side by side (`None`).
+    FocusStream(Option<String>),
     /// Esc in the stream window: out of full screen first, then stop.
     WatchEscape,
     /// Stream window in full screen (F11, button, double click) or not.
@@ -678,8 +683,10 @@ pub enum Message {
     StreamVolumeStep(i32),
     /// Mutes or unmutes the stream's sound.
     ToggleStreamSound,
-    /// Events of the stream connection.
-    WatchVoice(VoiceEvent),
+    /// Mutes or unmutes one of the streams watched side by side.
+    ToggleStreamSoundOf(String),
+    /// An event of the connection of a watched stream (by its streamer).
+    WatchVoice(String, VoiceEvent),
     /// Our own stream: opens the window to choose what to stream.
     OpenGoLive,
     /// Screens and windows that can be streamed (listed off the interface thread).
@@ -779,8 +786,8 @@ pub struct Gui {
     stream_view: Option<stream::StreamView>,
     /// Small previews shown on hover, by stream key.
     hover_previews: HashMap<String, stream::HoverPreview>,
-    /// The Go Live stream being watched.
-    watch: Option<watch::WatchUi>,
+    /// The Go Live streams being watched (side by side, or one in focus).
+    watching: watch::Watching,
     watch_attempt: u64,
     /// The window to choose what to stream.
     golive_picker: Option<golive::Picker>,
@@ -899,7 +906,7 @@ impl Gui {
             offline_open: false,
             stream_view: None,
             hover_previews: HashMap::new(),
-            watch: None,
+            watching: watch::Watching::default(),
             watch_attempt: 0,
             golive_picker: None,
             golive: None,
@@ -1113,7 +1120,8 @@ impl Gui {
     /// The stream window gets the keys (Esc, F11, arrows): it is open and
     /// not the mini player, with nothing open over it.
     pub(super) fn watch_keys(&self) -> bool {
-        self.watch.as_ref().is_some_and(|w| !w.minimized)
+        !self.watching.is_empty()
+            && !self.watching.minimized()
             && self.settings_panel.is_none()
             && !self.popup_open()
     }
@@ -1176,7 +1184,7 @@ impl Gui {
         self.sync_video_shown();
         // Full screen belongs to the stream window: back to a window when it
         // closes, whatever closed it (Esc, hang up, the stream ending…).
-        if self.fullscreen && self.watch.is_none() {
+        if self.fullscreen && self.watching.is_empty() {
             self.fullscreen = false;
             return Task::batch([task, window_mode(window::Mode::Windowed)]);
         }
@@ -1340,6 +1348,9 @@ impl Gui {
             | Message::WatchStream
             | Message::WatchStreamOf(..)
             | Message::StopWatching
+            | Message::StopWatchingOf(..)
+            | Message::ToggleStreamSoundOf(..)
+            | Message::FocusStream(..)
             | Message::WatchEscape
             | Message::ToggleFullscreen
             | Message::VideoPressed
@@ -1612,13 +1623,13 @@ impl Gui {
                 self.stop_golive(Some(reason.into()));
             }
             GatewayEvent::StreamCreate(c) => {
-                if let Some(w) = self.watch.as_mut().filter(|w| w.key == c.stream_key) {
+                if let Some(w) = self.watching.by_key_mut(&c.stream_key) {
                     w.rtc_server_id = Some(c.rtc_server_id);
                     w.status = watch::Status::Connecting;
                 }
             }
             GatewayEvent::StreamServer(u) => {
-                if let Some(w) = self.watch.as_mut().filter(|w| w.key == u.stream_key) {
+                if let Some(w) = self.watching.by_key_mut(&u.stream_key) {
                     // Without an endpoint Discord is still choosing the server.
                     if let Some(endpoint) = u.endpoint {
                         w.server = Some((endpoint, u.token));
@@ -1629,7 +1640,7 @@ impl Gui {
                 }
             }
             GatewayEvent::StreamDelete(d) => {
-                if let Some(w) = self.watch.as_mut().filter(|w| w.key == d.stream_key) {
+                if let Some(w) = self.watching.by_key_mut(&d.stream_key) {
                     w.server = None;
                     w.handle = None;
                     w.status = watch::Status::Ended(stream_end_reason(d.reason.as_deref()));
@@ -1896,8 +1907,8 @@ impl Gui {
             layers = layers.push(stream::view(v, &self.store, &self.small_images, in_channel));
         }
         if let Some(w) = self
-            .watch
-            .as_ref()
+            .watching
+            .current()
             .filter(|w| w.minimized && self.screen == Screen::Main)
         {
             let voice = self.voice.as_ref();

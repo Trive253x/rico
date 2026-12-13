@@ -26,7 +26,7 @@ use super::icons;
 use super::stream::{self as stream_ui, HoverPreview, StreamRef};
 use super::style::*;
 use super::voice::{self as voice_ui, VoiceUi};
-use super::watch::{FrameSlot, VideoView};
+use super::watch::{FrameSlot, VideoView, WatchUi, Watching};
 use super::{avatar_with, Message, Preview};
 use crate::discord::voice::VideoSinks;
 use crate::i18n::t;
@@ -136,8 +136,8 @@ pub struct Context<'a> {
     pub images: &'a HashMap<String, Preview>,
     pub hover: &'a HashMap<String, HoverPreview>,
     pub audio: &'a crate::audio::AudioSettings,
-    /// Who we are watching, if anyone.
-    pub watched: Option<&'a str>,
+    /// The streams we watch.
+    pub watching: &'a Watching,
     pub me: Option<&'a str>,
     pub can_speak: bool,
     pub can_stream: bool,
@@ -161,8 +161,13 @@ pub fn view<'a>(c: Context<'a>, stage: Option<Element<'a, Message>>, people: boo
     };
     let (middle, side) = match stage {
         Some(stage) => (stage, people),
-        None if streams.is_empty() => (idle_stage(c, count, people_grid(c, members.clone())), false),
-        None => (idle_stage(c, count, streams_grid(c, &streams)), people),
+        // Two or more watched, none in focus: live, side by side.
+        None if !c.watching.is_empty() => (watched_stage(c, count, &streams), people),
+        None if streams.is_empty() => (
+            idle_stage(c, count, scrolled(people_grid(c, members.clone()))),
+            false,
+        ),
+        None => (idle_stage(c, count, scrolled(streams_grid(c, &streams))), people),
     };
     let mut page = row![].height(Length::Fill);
     if side {
@@ -239,15 +244,14 @@ fn tile<'a>(c: Context<'a>, user_id: String, name: String, size: (f32, f32)) -> 
     if let Some(m) = voice_ui::marks(flags, c.audio.muted_users.contains(&user_id), 13.0) {
         label = label.push(m);
     }
-    let stream =
-        (c.store.streaming.contains(&user_id) && c.watched != Some(user_id.as_str())).then(|| StreamRef {
-            guild_id: v.guild_id.clone(),
-            channel_id: v.channel_id.clone(),
-            user_id: user_id.clone(),
-        });
+    let stream = (c.store.streaming.contains(&user_id) && !c.watching.watches(&user_id)).then(|| StreamRef {
+        guild_id: v.guild_id.clone(),
+        channel_id: v.channel_id.clone(),
+        user_id: user_id.clone(),
+    });
     if let Some(s) = stream {
         label = label.push(stream_ui::live_badge(Message::WatchStreamOf(s)));
-    } else if c.watched == Some(user_id.as_str()) {
+    } else if c.watching.watches(&user_id) {
         label = label.push(badge(t("WATCHING", "IN VISIONE"), pal::accent()));
     }
     let name_chip = container(label).padding([3, 7]).style(rounded(overlay(), 4.0));
@@ -309,8 +313,122 @@ fn streams_grid<'a>(c: Context<'a>, streams: &[StreamRef]) -> Element<'a, Messag
     grid.wrap().vertical_spacing(16).into()
 }
 
-/// The middle without a stream: the channel's name, `content` (tiles) and
-/// the call's controls.
+/// The streams we watch, live and side by side (two per row), and under
+/// them the channel's other streams to add. A click on one puts it in
+/// focus; each has its sound on or off and ×.
+fn watched_stage<'a>(c: Context<'a>, count: usize, streams: &[StreamRef]) -> Element<'a, Message> {
+    let others: Vec<StreamRef> = streams
+        .iter()
+        .filter(|s| !c.watching.watches(&s.user_id))
+        .cloned()
+        .collect();
+    let has_others = !others.is_empty();
+    // 16:9 tiles as big as the space allows: one per row for one stream,
+    // two per row from two.
+    let grid = iced::widget::responsive(move |size| {
+        let live: Vec<&WatchUi> = c.watching.iter().collect();
+        let per_row = live.len().clamp(1, 2);
+        let rows = live.len().div_ceil(per_row).max(1);
+        let gap = 10.0;
+        let by_width = (size.width - gap * (per_row - 1) as f32) / per_row as f32;
+        let by_height = (size.height - gap * (rows - 1) as f32) / rows as f32 * 16.0 / 9.0;
+        let width = by_width.min(by_height).max(160.0);
+        let tile = (width, width * 9.0 / 16.0);
+        let mut grid = column![].spacing(gap);
+        for line in live.chunks(per_row) {
+            let mut r = row![].spacing(gap);
+            for w in line {
+                r = r.push(live_tile(c, w, tile));
+            }
+            grid = grid.push(r);
+        }
+        container(grid).center(Length::Fill).into()
+    });
+    let mut content = column![container(grid).width(Length::Fill).height(Length::Fill)].spacing(12);
+    if has_others {
+        content = content.push(streams_grid(c, &others));
+    }
+    idle_stage(
+        c,
+        count,
+        container(content)
+            .padding([8, 18])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+    )
+}
+
+/// One watched stream in the side-by-side view.
+fn live_tile<'a>(c: Context<'a>, w: &'a WatchUi, size: (f32, f32)) -> Element<'a, Message> {
+    let user = w.stream.user_id.clone();
+    let name = c.store.users.get(&user).map_or_else(
+        || t("someone", "qualcuno").into(),
+        |u| c.store.name_in(Some(&w.stream.guild_id), u),
+    );
+    let video: Element<'a, Message> = match &w.status {
+        super::watch::Status::Ended(reason) => container(text(reason.clone()).size(13).color(pal::muted()))
+            .center(Length::Fill)
+            .into(),
+        _ => VideoView::new(w.frames.clone()).into(),
+    };
+    let sound = button(super::icons::icon(
+        if w.muted {
+            &icons::VOLUME_OFF
+        } else {
+            &icons::VOLUME
+        },
+        16.0,
+        pal::text(),
+    ))
+    .padding(6)
+    .on_press(Message::ToggleStreamSoundOf(user.clone()))
+    .style(ghost);
+    let close = button(super::icons::icon(&icons::CLOSE, 16.0, pal::text()))
+        .padding(6)
+        .on_press(Message::StopWatchingOf(user.clone()))
+        .style(ghost);
+    let caption = container(
+        row![
+            badge("LIVE", pal::red()),
+            text(name).size(13).font(SEMIBOLD).shaping(Shaping::Advanced),
+        ]
+        .spacing(6)
+        .align_y(Vertical::Center),
+    )
+    .padding([4, 8])
+    .style(rounded(overlay(), 4.0));
+    let buttons = container(row![sound, close].spacing(2)).style(rounded(overlay(), 6.0));
+    let tile = stack![
+        container(video)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(fill(iced::Color::BLACK)),
+        column![row![space::horizontal(), buttons], space::vertical(), caption,]
+            .padding(8)
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ];
+    iced::widget::mouse_area(
+        container(tile)
+            .width(size.0)
+            .height(size.1)
+            .clip(true)
+            .style(rounded(iced::Color::BLACK, 8.0)),
+    )
+    .on_press(Message::FocusStream(Some(user)))
+    .into()
+}
+
+/// Tiles that may not fit: they scroll.
+fn scrolled(content: Element<'_, Message>) -> Element<'_, Message> {
+    scrollable(container(content).padding([8, 18]).width(Length::Fill))
+        .height(Length::Fill)
+        .into()
+}
+
+/// The middle without a stream in focus: the channel's name, `content`
+/// and the call's controls.
 fn idle_stage<'a>(c: Context<'a>, count: usize, content: Element<'a, Message>) -> Element<'a, Message> {
     let v = c.voice;
     let channel = c
@@ -346,7 +464,7 @@ fn idle_stage<'a>(c: Context<'a>, count: usize, content: Element<'a, Message>) -
     controls = controls.push(voice_ui::hang_up_button(CONTROL));
     column![
         container(header).padding([12, 18]),
-        scrollable(container(content).padding([8, 18]).width(Length::Fill)).height(Length::Fill),
+        container(content).width(Length::Fill).height(Length::Fill),
         container(controls).center_x(Length::Fill).padding(14),
     ]
     .width(Length::Fill)

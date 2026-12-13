@@ -349,7 +349,13 @@ In the GUI:
   LIVE for who is streaming; right click: their menu), and the streams in
   the middle (their preview; a click watches one, which then fills the
   middle while the people stay on the left; "Stop watching" comes back
-  here). With nobody streaming the people fill the middle. **Back to the
+  here). You can watch **up to 4 streams at once**: watching another one
+  (its tile, or its card over the video) puts them **side by side**, live,
+  each with its sound on/off and × to stop it; a click on one puts it **in
+  focus** (big, with the others live in the corner), the grid button in its
+  controls puts them side by side again. Each stream is its own
+  connection, with its own volume. With nobody streaming the people fill
+  the middle. **Back to the
   chat** (or Esc) closes it; you stay in the channel. The others' webcams
   are asked for and decoded only while this view is on screen;
 - the **webcam button** (in the call's controls) turns your webcam on: the

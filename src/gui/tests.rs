@@ -955,7 +955,7 @@ fn watching_a_stream_in_the_demo() {
     // Watching needs the voice channel: joined, microphone off.
     assert_eq!(gui.voice.as_ref().map(|v| v.channel_id.as_str()), Some("1021"));
     assert!(gui.stream_view.is_none());
-    let w = gui.watch.as_ref().expect("watching");
+    let w = gui.watching.current().expect("watching");
     assert_eq!(w.key, "guild:100:1021:901");
     // The demo's moving picture arrives.
     let mut waited = 0;
@@ -991,8 +991,8 @@ fn watching_a_stream_in_the_demo() {
     let _ = gui.view();
     // Volume: slider, arrow steps (up to 200%), mute keeps the level.
     let volume = |gui: &Gui| {
-        gui.watch
-            .as_ref()
+        gui.watching
+            .current()
             .map(|w| (w.volume, w.effective_volume()))
             .unwrap()
     };
@@ -1014,13 +1014,13 @@ fn watching_a_stream_in_the_demo() {
         serde_json::from_str(r#"{"stream_key": "guild:100:1021:901", "reason": "stream_full"}"#).unwrap(),
     )));
     assert!(matches!(
-        gui.watch.as_ref().unwrap().status,
+        gui.watching.current().unwrap().status,
         watch::Status::Ended(_)
     ));
     let _ = gui.view();
     // Stopping keeps us in the voice channel.
     let _ = gui.update(Message::StopWatching);
-    assert!(gui.watch.is_none());
+    assert!(gui.watching.is_empty());
     assert!(gui.voice.is_some());
     // Leaving the channel also stops watching.
     let _ = gui.update(Message::OpenStreamPreview(stream::StreamRef {
@@ -1030,9 +1030,9 @@ fn watching_a_stream_in_the_demo() {
     }));
     let _ = gui.update(Message::WatchStream);
     // The next stream starts at the last volume chosen.
-    assert!((gui.watch.as_ref().unwrap().volume - 1.9).abs() < 1e-6);
+    assert!((gui.watching.current().unwrap().volume - 1.9).abs() < 1e-6);
     let _ = gui.update(Message::LeaveVoice);
-    assert!(gui.watch.is_none());
+    assert!(gui.watching.is_empty());
 }
 
 #[test]
@@ -1073,7 +1073,7 @@ fn hovering_someone_streaming_shows_the_small_preview() {
     ));
     // A click on them in the list watches the stream directly.
     let _ = gui.update(Message::WatchStreamOf(s));
-    assert!(gui.watch.is_some());
+    assert!(!gui.watching.is_empty());
     let _ = gui.view();
 }
 
@@ -1087,7 +1087,7 @@ fn stream_window_people_and_full_screen() {
     };
     let _ = gui.update(Message::OpenStreamPreview(s.clone()));
     let _ = gui.update(Message::WatchStream);
-    assert!(gui.watch.is_some());
+    assert!(!gui.watching.is_empty());
     // The people of the channel, with their microphone and sound.
     assert!(gui
         .store
@@ -1103,28 +1103,28 @@ fn stream_window_people_and_full_screen() {
     let _ = gui.view();
     let _ = gui.update(Message::ToggleWatchMembers);
     // The stream already watched: nothing restarts.
-    let attempt = gui.watch.as_ref().unwrap().attempt;
+    let attempt = gui.watching.current().unwrap().attempt;
     let _ = gui.update(Message::WatchStreamOf(s));
-    assert_eq!(gui.watch.as_ref().unwrap().attempt, attempt);
+    assert_eq!(gui.watching.current().unwrap().attempt, attempt);
     // Full screen: button or F11, then Esc leaves it before stopping.
     let _ = gui.update(Message::ToggleFullscreen);
     assert!(gui.fullscreen);
     let _ = gui.view();
     let _ = gui.update(Message::WatchControls(true));
-    assert!(gui.watch.as_ref().unwrap().controls_shown);
+    assert!(gui.watching.current().unwrap().controls_shown);
     let _ = gui.view();
     let _ = gui.update(Message::WatchEscape);
     assert!(!gui.fullscreen);
-    assert!(gui.watch.is_some());
+    assert!(!gui.watching.is_empty());
     // Esc again: the mini player, watching goes on over the rest of Rico.
     let _ = gui.update(Message::WatchEscape);
-    assert!(gui.watch.as_ref().unwrap().minimized);
+    assert!(gui.watching.current().unwrap().minimized);
     let _ = gui.view();
     let _ = gui.update(Message::OpenChannel("1001".into()));
-    assert!(gui.watch.as_ref().is_some_and(|w| w.minimized));
+    assert!(gui.watching.current().is_some_and(|w| w.minimized));
     // A click on it: big again.
     let _ = gui.update(Message::ExpandStream);
-    assert!(!gui.watch.as_ref().unwrap().minimized);
+    assert!(!gui.watching.current().unwrap().minimized);
     // The mini player button, then the LIVE badge of the same stream.
     let _ = gui.update(Message::MinimizeStream);
     let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
@@ -1132,21 +1132,44 @@ fn stream_window_people_and_full_screen() {
         channel_id: "1021".into(),
         user_id: "901".into(),
     }));
-    assert!(!gui.watch.as_ref().unwrap().minimized);
-    // Marco streams too: shown over the video, a click switches to him;
-    // the mini player says there is another one.
-    let w = gui.watch.as_ref().unwrap();
+    assert!(!gui.watching.current().unwrap().minimized);
+    // Marco streams too: shown over the video, a click watches him too,
+    // side by side (none in focus); a click on his puts him in focus.
+    let w = gui.watching.current().unwrap();
     let others = watch::other_streams(w, &gui.store);
     assert_eq!(others.len(), 1);
     assert_eq!(others[0].user_id, "902");
     assert!(gui.hover_previews.contains_key("guild:100:1021:902"));
     let _ = gui.view();
     let _ = gui.update(Message::WatchStreamOf(others[0].clone()));
-    assert_eq!(gui.watch.as_ref().unwrap().stream.user_id, "902");
+    assert_eq!(gui.watching.len(), 2);
+    assert!(gui.watching.focused().is_none());
+    assert!(gui.call_shown());
+    let _ = gui.view();
+    let _ = gui.update(Message::FocusStream(Some("902".into())));
+    assert_eq!(gui.watching.current().unwrap().stream.user_id, "902");
+    let _ = gui.view();
+    // Its sound, from the side-by-side view, only for him.
+    let _ = gui.update(Message::ToggleStreamSoundOf("901".into()));
+    assert!(gui.watching.of("901").unwrap().muted);
+    assert!(!gui.watching.of("902").unwrap().muted);
+    // Back side by side; × on one leaves the other.
+    let _ = gui.update(Message::FocusStream(None));
+    assert!(gui.watching.focused().is_none());
+    let _ = gui.update(Message::StopWatchingOf("901".into()));
+    assert_eq!(gui.watching.len(), 1);
+    let _ = gui.update(Message::WatchStreamOf(others[0].clone()));
+    assert_eq!(gui.watching.len(), 1);
+    let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
+        guild_id: "100".into(),
+        channel_id: "1021".into(),
+        user_id: "901".into(),
+    }));
+    let _ = gui.update(Message::FocusStream(Some("902".into())));
     let _ = gui.update(Message::MinimizeStream);
     let _ = gui.view();
     let _ = gui.update(Message::ExpandStream);
-    assert!(!gui.watch.as_ref().unwrap().minimized);
+    assert!(!gui.watching.current().unwrap().minimized);
     // Two quick clicks on the video: full screen; one click: nothing.
     let _ = gui.update(Message::VideoPressed);
     assert!(!gui.fullscreen);
@@ -1154,7 +1177,7 @@ fn stream_window_people_and_full_screen() {
     assert!(gui.fullscreen);
     // Whatever closes the stream also leaves full screen.
     let _ = gui.update(Message::LeaveVoice);
-    assert!(gui.watch.is_none());
+    assert!(gui.watching.is_empty());
     assert!(!gui.fullscreen);
     // The mini player's × stops watching.
     let _ = gui.update(Message::JoinVoice("1021".into()));
@@ -1166,7 +1189,7 @@ fn stream_window_people_and_full_screen() {
     let _ = gui.update(Message::WatchStream);
     let _ = gui.update(Message::MinimizeStream);
     let _ = gui.update(Message::StopWatching);
-    assert!(gui.watch.is_none());
+    assert!(gui.watching.is_empty());
     // Without a stream, F11 does nothing.
     let _ = gui.update(Message::ToggleFullscreen);
     assert!(!gui.fullscreen);
@@ -2188,7 +2211,7 @@ fn a_stream_we_cannot_watch_does_not_open_the_call() {
         channel_id: "1023".into(),
         user_id: "903".into(),
     }));
-    assert!(gui.watch.is_none());
+    assert!(gui.watching.is_empty());
     assert!(!gui.call_shown());
     assert!(gui.status.as_ref().is_some_and(|(_, error)| *error));
 }

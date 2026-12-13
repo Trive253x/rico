@@ -213,22 +213,23 @@ impl Gui {
     /// Asks the previews of the other streams in the watched stream's
     /// channel shown over the video (only missing or old ones, at most
     /// [`watch::MAX_OTHER_STREAMS`]).
-    /// The previews of the streams the call view shows (not the one
-    /// watched), a bounded number of them.
+    /// The previews of the streams the call view shows that are not
+    /// watched (those show live), a bounded number of them.
     pub(super) fn other_stream_previews(&mut self) -> Task<Message> {
         if !self.call_shown() {
             return Task::none();
         }
-        let streams = match (&self.watch, &self.voice) {
-            (Some(w), _) => watch::other_streams(w, &self.store),
+        let streams = match (self.watching.current(), &self.voice) {
+            (Some(w), _) => call::channel_streams(&self.store, &w.stream.guild_id, &w.stream.channel_id),
             (None, Some(v)) => call::channel_streams(&self.store, &v.guild_id, &v.channel_id),
             (None, None) => Vec::new(),
         };
-        let tasks: Vec<_> = streams
+        let wanted: Vec<_> = streams
             .into_iter()
+            .filter(|s| !self.watching.watches(&s.user_id))
             .take(watch::MAX_OTHER_STREAMS)
-            .map(|s| self.hover_stream(s))
             .collect();
+        let tasks: Vec<_> = wanted.into_iter().map(|s| self.hover_stream(s)).collect();
         Task::batch(tasks)
     }
 
@@ -298,27 +299,32 @@ impl Gui {
     /// player), or our voice channel's call.
     pub(super) fn call_shown(&self) -> bool {
         self.screen == Screen::Main
-            && match &self.watch {
-                Some(w) => !w.minimized,
-                None => self.call_open && self.voice.is_some(),
+            && if self.watching.is_empty() {
+                self.call_open && self.voice.is_some()
+            } else {
+                !self.watching.minimized()
             }
     }
 
     pub(super) fn view_call(&self) -> Element<'_, Message> {
         let voice = self.voice.as_ref();
         let can = |perm| voice.is_some_and(|v| self.store.can(&v.channel_id, perm));
-        let stage = self.watch.as_ref().filter(|w| !w.minimized).map(|w| {
+        // Big: the stream in focus, or the only one; two or more without a
+        // focus play side by side (`call::view`).
+        let stage = self.watching.big().map(|w| {
             watch::stage(
                 w,
+                &self.watching,
                 &self.store,
                 voice,
-                can(permissions::SPEAK),
                 &self.small_images,
                 &self.hover_previews,
                 watch::WindowLayout {
                     fullscreen: self.fullscreen,
                     members: self.watch_members,
+                    can_speak: can(permissions::SPEAK),
                     can_video: can(permissions::STREAM),
+                    watched: self.watching.len(),
                 },
             )
         });
@@ -330,7 +336,7 @@ impl Gui {
                     images: &self.small_images,
                     hover: &self.hover_previews,
                     audio: &self.settings.audio,
-                    watched: self.watch.as_ref().map(|w| w.stream.user_id.as_str()),
+                    watching: &self.watching,
                     me: self.store.me_id(),
                     can_speak: can(permissions::SPEAK),
                     can_stream: can(permissions::STREAM),
@@ -403,7 +409,7 @@ impl Gui {
             return Task::none();
         }
         self.fullscreen = on;
-        if let Some(w) = &mut self.watch {
+        for w in self.watching.iter_mut() {
             w.controls_shown = false;
         }
         window_mode(if on {
@@ -428,45 +434,73 @@ impl Gui {
         let Some(key) = self.store.stream_key(&s.user_id) else {
             return Task::none();
         };
-        // Stopping later goes back to the call, not to the chat.
-        self.call_open = true;
-        self.stop_watching();
-        // Into the channel first: switching channel stops any other stream.
+        // Already watched: put in focus (and back from the mini player).
+        if self.watching.watches(&s.user_id) {
+            self.watching.set_minimized(false);
+            self.watching.set_focus(Some(&s.user_id));
+            return Task::none();
+        }
+        // Into the channel first: switching channel stops the streams of
+        // the other one (leaving it stops them all).
         if self.voice.as_ref().is_none_or(|v| v.channel_id != s.channel_id) {
+            self.stop_watching();
             self.join_voice(s.channel_id.clone());
         }
+        if self.watching.len() >= watch::MAX_WATCHED {
+            self.status = Some((
+                tf!(
+                    "You can watch up to {} streams at once: stop one first.",
+                    "Puoi guardare fino a {} dirette insieme: chiudine prima una.",
+                    watch::MAX_WATCHED
+                ),
+                true,
+            ));
+            return Task::none();
+        }
+        // Stopping later goes back to the call, not to the chat.
+        self.call_open = true;
         let mut w = watch::WatchUi::new(s, key, self.demo, self.stream_volume);
         if self.demo {
             // No Discord in the demo: a moving test picture.
             w.status = watch::Status::Watching;
             watch::demo_feed(&w.frames);
         }
-        self.watch = Some(w);
+        // Side by side with the others: a new one shows them all together.
+        self.watching.add(w);
+        self.watching.set_focus(None);
         self.ask_to_watch();
         // The avatars of the people next to the stream.
         self.request_previews()
     }
 
-    /// Op 20, as soon as we are connected to the stream's voice channel.
+    /// Op 20 for each stream not asked yet, as soon as we are connected to
+    /// its voice channel.
     pub(super) fn ask_to_watch(&mut self) {
-        let Some(w) = self.watch.as_mut().filter(|w| !w.asked && !w.demo) else {
+        let Some(link) = self.gateway_link.as_ref() else {
             return;
         };
-        let connected = self.voice.as_ref().is_some_and(|v| {
-            v.channel_id == w.stream.channel_id && matches!(v.status, voice::Status::Connected(_))
-        });
-        let Some(link) = self.gateway_link.as_ref().filter(|_| connected) else {
-            return;
-        };
-        link.watch_stream(w.key.clone());
-        w.asked = true;
-        w.status = watch::Status::Asking;
+        let voice = self.voice.as_ref();
+        for w in self.watching.iter_mut().filter(|w| !w.asked && !w.demo) {
+            let connected = voice.is_some_and(|v| {
+                v.channel_id == w.stream.channel_id && matches!(v.status, voice::Status::Connected(_))
+            });
+            if connected {
+                link.watch_stream(w.key.clone());
+                w.asked = true;
+                w.status = watch::Status::Asking;
+            }
+        }
     }
 
-    /// Stops watching (op 19) and closes the stream connection; we stay in
-    /// the voice channel.
+    /// Stops watching every stream; we stay in the voice channel.
     pub(super) fn stop_watching(&mut self) {
-        let Some(w) = self.watch.take() else { return };
+        for w in self.watching.take_all() {
+            self.close_watch(w);
+        }
+    }
+
+    /// Stops watching one stream (op 19) and closes its connection.
+    fn close_watch(&self, w: watch::WatchUi) {
         if let Some(h) = &w.handle {
             h.leave();
         }
@@ -475,8 +509,10 @@ impl Gui {
         }
     }
 
-    pub(super) fn on_watch_voice(&mut self, ev: VoiceEvent) {
-        let Some(w) = self.watch.as_mut() else { return };
+    pub(super) fn on_watch_voice(&mut self, streamer: &str, ev: VoiceEvent) {
+        let Some(w) = self.watching.of_mut(streamer) else {
+            return;
+        };
         match ev {
             VoiceEvent::Handle(h) => {
                 if self.voice.as_ref().is_some_and(|v| v.deafened) {
@@ -813,12 +849,10 @@ impl Gui {
 
     /// The audio settings to the voice connections (call and stream).
     pub(super) fn push_audio(&self) {
-        for h in [
-            self.voice.as_ref().and_then(|v| v.handle.as_ref()),
-            self.watch.as_ref().and_then(|w| w.handle.as_ref()),
-        ]
-        .into_iter()
-        .flatten()
+        for h in [self.voice.as_ref().and_then(|v| v.handle.as_ref())]
+            .into_iter()
+            .flatten()
+            .chain(self.watching.iter().filter_map(|w| w.handle.as_ref()))
         {
             h.set_audio(self.settings.audio.clone());
         }
@@ -909,16 +943,32 @@ impl Gui {
                 }
             }
             Message::WatchStreamOf(s) => {
-                // Already watched (maybe in the mini player): just shown big.
-                if let Some(w) = self.watch.as_mut().filter(|w| w.stream == s) {
-                    w.minimized = false;
-                    w.mouse_moved(std::time::Instant::now());
-                    return self.other_stream_previews();
-                }
                 let task = self.watch_stream(s);
+                if let Some(w) = self.watching.current_mut() {
+                    w.mouse_moved(std::time::Instant::now());
+                }
                 return Task::batch([task, self.other_stream_previews()]);
             }
-            Message::StopWatching => self.stop_watching(),
+            Message::StopWatching => {
+                let current = self.watching.current().map(|w| w.stream.user_id.clone());
+                if let Some(w) = current.and_then(|u| self.watching.remove(&u)) {
+                    self.close_watch(w);
+                }
+                return self.other_stream_previews();
+            }
+            Message::StopWatchingOf(user) => {
+                if let Some(w) = self.watching.remove(&user) {
+                    self.close_watch(w);
+                }
+                return self.other_stream_previews();
+            }
+            Message::FocusStream(user) => {
+                self.watching.set_focus(user.as_deref());
+                if let Some(w) = self.watching.current_mut() {
+                    w.mouse_moved(std::time::Instant::now());
+                }
+                return self.other_stream_previews();
+            }
             // Esc: out of full screen, else to the mini player (watching
             // goes on in a corner; × there stops it).
             Message::WatchEscape => {
@@ -928,23 +978,22 @@ impl Gui {
                 return self.handle_calls(Message::MinimizeStream);
             }
             Message::MinimizeStream => {
-                if let Some(w) = &mut self.watch {
-                    w.minimized = true;
-                    w.controls_shown = false;
+                if !self.watching.is_empty() {
+                    self.watching.set_minimized(true);
                     if self.fullscreen {
                         return self.set_fullscreen(false);
                     }
                 }
             }
             Message::ExpandStream => {
-                if let Some(w) = &mut self.watch {
-                    w.minimized = false;
+                self.watching.set_minimized(false);
+                if let Some(w) = self.watching.current_mut() {
                     w.mouse_moved(std::time::Instant::now());
                 }
                 return self.other_stream_previews();
             }
             Message::WatchMouseMoved => {
-                if let Some(w) = self.watch.as_mut().filter(|w| !w.minimized) {
+                if let Some(w) = self.watching.current_mut().filter(|w| !w.minimized) {
                     w.mouse_moved(std::time::Instant::now());
                     // Previews of the channel's other streams, when missing
                     // or a minute old (nothing is asked otherwise).
@@ -952,16 +1001,16 @@ impl Gui {
                 }
             }
             Message::WatchIdle => {
-                if let Some(w) = &mut self.watch {
+                if let Some(w) = self.watching.current_mut() {
                     w.hide_if_idle(std::time::Instant::now());
                 }
             }
-            Message::ToggleFullscreen if self.watch.is_some() => {
+            Message::ToggleFullscreen if !self.watching.is_empty() => {
                 return self.set_fullscreen(!self.fullscreen);
             }
             Message::VideoPressed => {
                 let now = std::time::Instant::now();
-                if let Some(w) = &mut self.watch {
+                if let Some(w) = self.watching.current_mut() {
                     let double = w
                         .last_click
                         .is_some_and(|t| now.duration_since(t) < watch::DOUBLE_CLICK);
@@ -973,30 +1022,36 @@ impl Gui {
                 }
             }
             Message::WatchControls(shown) => {
-                if let Some(w) = &mut self.watch {
+                if let Some(w) = self.watching.current_mut() {
                     w.controls_shown = shown;
                 }
             }
             Message::ToggleWatchMembers => self.watch_members = !self.watch_members,
             Message::StreamVolume(percent) => {
-                if let Some(w) = &mut self.watch {
+                if let Some(w) = self.watching.current_mut() {
                     w.set_volume(percent / 100.0);
                     self.stream_volume = w.volume;
                 }
             }
             Message::StreamVolumeStep(steps) => {
-                if let Some(w) = &mut self.watch {
+                if let Some(w) = self.watching.current_mut() {
                     w.step_volume(steps);
                     self.stream_volume = w.volume;
                 }
             }
             Message::ToggleStreamSound => {
-                if let Some(w) = &mut self.watch {
+                if let Some(w) = self.watching.current_mut() {
                     w.muted = !w.muted;
                     w.apply_volume();
                 }
             }
-            Message::WatchVoice(ev) => self.on_watch_voice(ev),
+            Message::ToggleStreamSoundOf(user) => {
+                if let Some(w) = self.watching.of_mut(&user) {
+                    w.muted = !w.muted;
+                    w.apply_volume();
+                }
+            }
+            Message::WatchVoice(streamer, ev) => self.on_watch_voice(&streamer, ev),
             Message::OpenGoLive => return self.open_golive(),
             Message::GoLiveSources(list) => {
                 if let Some(p) = self.golive_picker.as_mut() {
@@ -1040,8 +1095,8 @@ impl Gui {
                     if let Some(h) = &v.handle {
                         h.set_deafened(v.deafened);
                     }
-                    // The stream's sound follows.
-                    if let Some(h) = self.watch.as_ref().and_then(|w| w.handle.as_ref()) {
+                    // The streams' sound follows.
+                    for h in self.watching.iter().filter_map(|w| w.handle.as_ref()) {
                         h.set_deafened(v.deafened);
                     }
                 }
