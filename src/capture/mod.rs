@@ -22,6 +22,8 @@
 //! Window titles stay in the interface: the log only gets counts.
 
 #[cfg(windows)]
+mod camera;
+#[cfg(windows)]
 mod windows;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,8 +41,13 @@ use crate::video::encoder::{Outbox, PictureInput, Quality, VideoEncoder};
 pub const SOUND_QUEUE: usize = 2 * 48_000;
 /// Width of the preview of what we send.
 pub const PREVIEW_WIDTH: usize = 480;
-/// How often the preview is refreshed.
+/// How often the preview is refreshed (a stream's; our own webcam's is
+/// shown as it moves, [`CAMERA_PREVIEW_EVERY`]).
 const PREVIEW_EVERY: Duration = Duration::from_millis(250);
+const CAMERA_PREVIEW_EVERY: Duration = Duration::from_millis(66);
+/// What the webcam sends: 1280×720 at 30 frames per second, as Discord's
+/// own clients without Nitro.
+pub const CAMERA_QUALITY: Quality = Quality::Hd30;
 /// Most windows offered (capture is Windows only).
 #[cfg(windows)]
 const MAX_WINDOWS: usize = 100;
@@ -117,6 +124,8 @@ pub struct Running {
     pub ended: Arc<AtomicBool>,
     /// The sound could not be captured (the video goes on).
     pub sound_error: Option<String>,
+    /// Why the capture ended, if it failed.
+    error: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Running {
@@ -127,6 +136,11 @@ impl Running {
     pub fn has_ended(&self) -> bool {
         self.ended.load(Ordering::Relaxed)
     }
+
+    /// Why the capture ended, if it failed.
+    pub fn error(&self) -> Option<String> {
+        self.error.lock().ok().and_then(|e| e.clone())
+    }
 }
 
 // The values are only kept to be dropped: that stops the capture.
@@ -134,6 +148,8 @@ impl Running {
 enum Video {
     #[cfg(windows)]
     Windows(windows::VideoCapture),
+    #[cfg(windows)]
+    Camera(camera::CameraCapture),
     Pattern(Stopper),
 }
 
@@ -162,7 +178,7 @@ pub fn start(source: &Source, options: Options) -> Result<Running> {
         encoder.input(),
         encoder.outbox.clone(),
         options.quality,
-        options.preview,
+        options.preview.map(|sink| (sink, PREVIEW_EVERY)),
     );
     let queue = SampleQueue::new(SOUND_QUEUE);
     let (video, sound, sound_error) = match source.kind {
@@ -205,7 +221,65 @@ pub fn start(source: &Source, options: Options) -> Result<Running> {
         sound: has_sound.then_some(queue),
         ended,
         sound_error,
+        error: Arc::default(),
     })
+}
+
+/// Starts the webcam (the system's default camera), or with `test` the
+/// moving test picture (demo and tests).
+///
+/// Its pictures are encoded for the call, and a copy goes to `preview`
+/// (our own tile). Returns at once: the
+/// camera opens on its own thread, and if it cannot (none, in use, turned
+/// off in Windows' privacy settings) the capture ends
+/// ([`Running::has_ended`], [`Running::error`]). Nothing is captured before
+/// this; dropping the result releases the camera.
+pub fn start_camera(test: bool, preview: Option<Sink>) -> Result<Running> {
+    let encoder = VideoEncoder::start_camera(CAMERA_QUALITY)?;
+    let ended = Arc::new(AtomicBool::new(false));
+    let error = Arc::new(std::sync::Mutex::new(None));
+    let shaper = Shaper::new(
+        encoder.input(),
+        encoder.outbox.clone(),
+        CAMERA_QUALITY,
+        preview.map(|sink| (sink, CAMERA_PREVIEW_EVERY)),
+    );
+    let video = if test {
+        Video::Pattern(pattern_video(shaper, CAMERA_QUALITY))
+    } else {
+        camera_video(shaper, ended.clone(), error.clone())?
+    };
+    Ok(Running {
+        _video: video,
+        _sound: None,
+        encoder,
+        sound: None,
+        ended,
+        sound_error: None,
+        error,
+    })
+}
+
+#[cfg(windows)]
+fn camera_video(
+    shaper: Shaper,
+    ended: Arc<AtomicBool>,
+    error: Arc<std::sync::Mutex<Option<String>>>,
+) -> Result<Video> {
+    Ok(Video::Camera(camera::CameraCapture::start(shaper, ended, error)?))
+}
+
+#[cfg(not(windows))]
+fn camera_video(_: Shaper, _: Arc<AtomicBool>, _: Arc<std::sync::Mutex<Option<String>>>) -> Result<Video> {
+    anyhow::bail!(crate::i18n::t(
+        "The webcam is only available on Windows for now.",
+        "Per ora la webcam è disponibile solo su Windows.",
+    ))
+}
+
+/// The webcam can be used on this system.
+pub fn camera_supported() -> bool {
+    cfg!(windows)
 }
 
 /// Turns captured pictures into what the encoder and the preview want, at
@@ -215,14 +289,20 @@ pub(crate) struct Shaper {
     /// For the timings in the log.
     outbox: Arc<Outbox>,
     quality: Quality,
-    preview: Option<Sink>,
+    /// Where the small copies go, and how often.
+    preview: Option<(Sink, Duration)>,
     last_preview: Option<Instant>,
     last_frame: Option<Instant>,
     min_interval: Duration,
 }
 
 impl Shaper {
-    fn new(input: PictureInput, outbox: Arc<Outbox>, quality: Quality, preview: Option<Sink>) -> Self {
+    fn new(
+        input: PictureInput,
+        outbox: Arc<Outbox>,
+        quality: Quality,
+        preview: Option<(Sink, Duration)>,
+    ) -> Self {
         Self {
             input,
             outbox,
@@ -271,8 +351,8 @@ impl Shaper {
             .convert_us
             .fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
         self.outbox.converted.fetch_add(1, Ordering::Relaxed);
-        if let Some(sink) = self.preview.as_mut() {
-            if self.last_preview.is_none_or(|at| at.elapsed() >= PREVIEW_EVERY) {
+        if let Some((sink, every)) = self.preview.as_mut() {
+            if self.last_preview.is_none_or(|at| at.elapsed() >= *every) {
                 self.last_preview = Some(Instant::now());
                 if let Some(p) = convert::preview(frame, PREVIEW_WIDTH) {
                     sink(p);

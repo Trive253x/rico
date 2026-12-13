@@ -345,6 +345,9 @@ struct Shared {
     video: Option<Depacketizer>,
     ask_keyframe_after: Option<u64>,
     rtcp_nonce: u32,
+    /// The client offered to send H.264 (Select Protocol `codecs`): like
+    /// Discord, video in a codec it did not offer is not taken.
+    h264_offered: bool,
 }
 
 pub async fn start(cfg: MockConfig) -> Result<MockVoice> {
@@ -389,6 +392,9 @@ pub async fn start(cfg: MockConfig) -> Result<MockVoice> {
 /// participant end-to-end decrypts it. Returns a PLI to send, if it is time
 /// to ask for a keyframe.
 fn on_client_video(s: &mut Shared, cipher: &Cipher, packet: &[u8], video: &VideoCounters) -> Option<Vec<u8>> {
+    if !s.h264_offered {
+        return None;
+    }
     let (parsed, payload) = cipher.decrypt_packet(packet).ok()?;
     let (seq, payload) = match parsed.header.ssrc {
         CLIENT_VIDEO_SSRC => (parsed.header.sequence, payload.as_slice()),
@@ -577,6 +583,9 @@ async fn handle(
                         ));
                         let mut s = lock(&shared);
                         s.cipher = Some(Arc::new(Cipher::new(mode, &key)?));
+                        s.h264_offered = d["codecs"].as_array().is_some_and(|codecs| {
+                            codecs.iter().any(|c| c["name"] == "H264" && c["encode"] == true)
+                        });
                         if cfg.dave {
                             let e2ee = E2ee::new(
                                 &participants,

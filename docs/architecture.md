@@ -51,6 +51,7 @@ src/
 │       ├── dave.rs         DAVE end-to-end encryption (opcodes 21–31)
 │       ├── crypto.rs       encryption of audio packets (AES-GCM, XChaCha20)
 │       ├── rtp.rs          RTP headers, IP discovery, RTCP NACK/PLI, RTX
+│       ├── video_in.rs     received video: one decoder per source, only while shown
 │       └── mock.rs         local fake voice server (demo and tests)
 ├── gui/
 │   ├── mod.rs              GUI state, messages, update (routing to the
@@ -88,6 +89,8 @@ src/
 │   ├── profile.rs          user profile card (account and server profile)
 │   ├── role.rs             role card from a role mention: its members
 │   ├── stream.rs           Go Live: LIVE badge, preview card, Watch button
+│   ├── call.rs             the call over the chat: people as tiles with their
+│   │                       webcam, streams in the middle, webcam picture slots
 │   ├── watch.rs            watching a stream: theatre view, overlays that hide,
 │   │                       mini player, other streams, video widget
 │   ├── golive.rs           our own stream: source picker, state, LIVE panel
@@ -98,6 +101,7 @@ src/
 │                           verification code card
 ├── capture/
 │   ├── mod.rs              what we stream: sources, test picture, Running
+│   ├── camera.rs           our webcam on Windows (Windows.Media.Capture)
 │   └── windows.rs          screen/window capture (windows-capture), program sound (wasapi)
 ├── video/
 │   ├── mp4.rs              minimal MP4 reader for Discord's GIF clips

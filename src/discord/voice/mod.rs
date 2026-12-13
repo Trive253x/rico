@@ -35,6 +35,9 @@ pub mod crypto;
 pub mod dave;
 pub mod mock;
 pub mod rtp;
+mod video_in;
+
+pub use video_in::{one_sink, VideoSinks};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::{self, Write as _};
@@ -63,12 +66,12 @@ use crate::audio::process::Worker;
 use crate::audio::AudioSettings;
 use crate::audio::FRAME_SAMPLES;
 use crate::i18n::t;
-use crate::video::decoder::{self as video_decoder, VideoDecoder};
 use crate::video::encoder::{Outbox, Quality};
-use crate::video::h264::{self, Depacketizer};
+use crate::video::h264;
 use crypto::{Cipher, Mode};
 use dave::{Dave, Reply};
 use rtp::RtpHeader;
+use video_in::VideoIn;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -118,8 +121,6 @@ const PACING_BURST: usize = 24;
 const SOUND_HANGOVER: u32 = 50;
 /// Level under which the stream's sound is silence (about -60 dBFS).
 const SOUND_THRESHOLD: f32 = 0.001;
-/// Most video sources followed on a stream connection.
-const MAX_VIDEO_SOURCES: usize = 8;
 
 /// Where and how to connect: from `VOICE_SERVER_UPDATE` and `VOICE_STATE_UPDATE`.
 #[derive(Clone)]
@@ -407,6 +408,17 @@ impl VoiceHandle {
         let _ = self.0.send(VoiceCommand::Feed(samples));
     }
 
+    /// Our webcam starts (its frames) or stops (`None`) on this connection.
+    pub fn set_camera(&self, feed: Option<CameraFeed>) {
+        let _ = self.0.send(VoiceCommand::Camera(feed));
+    }
+
+    /// The others' video is shown (`true`) or out of sight: hidden, it is
+    /// neither asked for nor decoded.
+    pub fn show_video(&self, shown: bool) {
+        let _ = self.0.send(VoiceCommand::ShowVideo(shown));
+    }
+
     pub fn leave(&self) {
         let _ = self.0.send(VoiceCommand::Leave);
     }
@@ -421,6 +433,8 @@ enum VoiceCommand {
     PushToTalk(bool),
     VerificationCode(String),
     Feed(Vec<f32>),
+    ShowVideo(bool),
+    Camera(Option<CameraFeed>),
     Leave,
 }
 
@@ -447,6 +461,21 @@ impl fmt::Debug for GoLiveFeed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("GoLiveFeed")
             .field("sound", &self.sound.is_some())
+            .field("quality", &self.quality)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Our webcam: its encoded frames, sent on the call's connection.
+#[derive(Clone)]
+pub struct CameraFeed {
+    pub outbox: Arc<Outbox>,
+    pub quality: Quality,
+}
+
+impl fmt::Debug for CameraFeed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CameraFeed")
             .field("quality", &self.quality)
             .finish_non_exhaustive()
     }
@@ -493,8 +522,10 @@ struct Link {
     speaking: HashMap<u32, bool>,
     /// Video of a Go Live stream (stream connections only).
     video: Option<VideoIn>,
-    /// Our own stream's video (when we stream).
+    /// Our own video (our stream, or our webcam), while we send it.
     video_out: Option<VideoOut>,
+    /// The SSRCs for our video and its retransmissions (from Ready).
+    video_ssrcs: Option<(u32, u32)>,
     /// Diagnostics: incoming video headers written to the log so far.
     logged_video_headers: u8,
     /// When the first audio packet went, and its RTP timestamp: the clock
@@ -562,114 +593,6 @@ impl VideoOut {
             rtcp_kinds: Vec::new(),
             rtcp_report: None,
         }
-    }
-}
-
-/// Video received on a stream connection.
-struct VideoIn {
-    decoder: VideoDecoder,
-    /// Video SSRC → (user, frame being put back together), from op 12.
-    sources: HashMap<u32, (String, Depacketizer)>,
-    /// Retransmission SSRC → video SSRC (RFC 4588).
-    rtx: HashMap<u32, u32>,
-    /// Packets asked again: (video SSRC, sequence) → (when, how many times).
-    nacked: HashMap<(u32, u16), (Instant, u8)>,
-    last_pli: Option<Instant>,
-    /// Diagnostics for the log, a minute at a time.
-    watch: StallWatch,
-}
-
-impl VideoIn {
-    fn new(decoder: VideoDecoder) -> Self {
-        Self {
-            decoder,
-            sources: HashMap::new(),
-            rtx: HashMap::new(),
-            nacked: HashMap::new(),
-            last_pli: None,
-            watch: StallWatch::default(),
-        }
-    }
-}
-
-/// A pause in the video packets at least this long counts as a stall.
-const VIDEO_STALL: Duration = Duration::from_millis(500);
-
-/// What the received video did in the last minute, to tell where a frozen
-/// stream comes from: no packets (the person streaming or the network) or
-/// packets without pictures (Rico: lost packets, waiting for a keyframe,
-/// the decoder). Numbers only.
-#[derive(Debug, Default)]
-struct StallWatch {
-    packets: u64,
-    last_packet: Option<Instant>,
-    /// Pauses between packets over [`VIDEO_STALL`], and the longest one.
-    stalls: u32,
-    longest: Duration,
-    /// Times the depacketizer found packets missing.
-    losses: u32,
-    keyframe_requests: u32,
-    /// Seconds with no packet; seconds with packets but no new picture.
-    silent_seconds: u32,
-    stuck_seconds: u32,
-    packets_at_second: u64,
-    pictures_at_second: u64,
-    pictures_at_minute: u64,
-    dropped_at_minute: u64,
-    nacked_at_minute: u64,
-}
-
-impl StallWatch {
-    fn packet(&mut self, now: Instant) {
-        if let Some(last) = self.last_packet {
-            let gap = now.duration_since(last);
-            if gap >= VIDEO_STALL {
-                self.stalls += 1;
-            }
-            self.longest = self.longest.max(gap);
-        }
-        self.last_packet = Some(now);
-        self.packets += 1;
-    }
-
-    /// Once a second, with the decoder's count of pictures.
-    fn second(&mut self, pictures: u64) {
-        if self.packets == self.packets_at_second {
-            self.silent_seconds += 1;
-        } else if pictures == self.pictures_at_second {
-            self.stuck_seconds += 1;
-        }
-        self.packets_at_second = self.packets;
-        self.pictures_at_second = pictures;
-    }
-
-    /// Once a minute while watching: the log line (also for a minute with
-    /// no video at all: the stream stopped), then a new minute.
-    fn minute(&mut self, pictures: u64, dropped: u64, nacked: u64) {
-        info!(
-            "stream video, last minute: {} packets, {} pauses over {} ms (longest {} ms), \
-             {} s without packets, {} s with packets but no new picture; {} pictures, {} dropped, \
-             {} losses, {} packets asked again, {} keyframe requests",
-            self.packets,
-            self.stalls,
-            VIDEO_STALL.as_millis(),
-            self.longest.as_millis(),
-            self.silent_seconds,
-            self.stuck_seconds,
-            pictures.saturating_sub(self.pictures_at_minute),
-            dropped.saturating_sub(self.dropped_at_minute),
-            self.losses,
-            nacked.saturating_sub(self.nacked_at_minute),
-            self.keyframe_requests,
-        );
-        *self = Self {
-            last_packet: self.last_packet,
-            pictures_at_second: pictures,
-            pictures_at_minute: pictures,
-            dropped_at_minute: dropped,
-            nacked_at_minute: nacked,
-            ..Self::default()
-        };
     }
 }
 
@@ -981,12 +904,15 @@ impl Link {
     }
 
     /// A video packet: when its frame is complete, DAVE then the decoder.
-    /// Packets of unknown SSRCs (retransmissions included) are ignored.
+    /// Packets of unknown SSRCs (retransmissions included) are ignored, and
+    /// all of them while the pictures are not shown.
     fn on_video(&mut self, p: &rtp::Parsed, payload: &[u8]) {
         let Self {
             video, dave, stats, ..
         } = self;
-        let Some(video) = video.as_mut() else { return };
+        let Some(video) = video.as_mut().filter(|v| v.wanted()) else {
+            return;
+        };
         // A retransmission carries the original sequence number first.
         let (ssrc, seq, payload) = if video.sources.contains_key(&p.header.ssrc) {
             // Only first sends count for the pauses: retransmissions fill
@@ -1002,23 +928,32 @@ impl Link {
         } else {
             return;
         };
-        let Some((user, depack)) = video.sources.get_mut(&ssrc) else {
+        let Some(source) = video.sources.get_mut(&ssrc) else {
             return;
         };
-        let out = depack.push(seq, p.header.timestamp, p.marker, payload);
+        let out = source.depack.push(seq, p.header.timestamp, p.marker, payload);
+        let user_id = source.user.parse::<u64>().ok();
         if out.lost {
             video.watch.losses += 1;
-            video.decoder.frames_lost();
         }
-        let (Ok(user_id), Some(dave)) = (user.parse::<u64>(), dave.as_mut()) else {
+        if !out.lost && out.frames.is_empty() {
+            return;
+        }
+        let Some(decoder) = video.decoder(ssrc) else {
+            return;
+        };
+        if out.lost {
+            decoder.frames_lost();
+        }
+        let (Some(user_id), Some(dave)) = (user_id, dave.as_mut()) else {
             return;
         };
         for frame in out.frames {
             if let Ok(plain) = dave.decrypt_video(user_id, &frame) {
-                video.decoder.push(plain);
+                decoder.push(plain);
             } else {
                 stats.undecryptable += 1;
-                video.decoder.frames_lost();
+                decoder.frames_lost();
             }
         }
     }
@@ -1034,9 +969,12 @@ impl Link {
         video
             .nacked
             .retain(|_, (at, _)| now.duration_since(*at) < Duration::from_secs(2));
-        for (&ssrc, (_, depack)) in &video.sources {
+        if !video.wanted() {
+            return;
+        }
+        for (&ssrc, source) in &video.sources {
             let mut ask = Vec::new();
-            for seq in depack.missing(NACK_MAX) {
+            for seq in source.depack.missing(NACK_MAX) {
                 let entry = video.nacked.entry((ssrc, seq)).or_insert((now, 0));
                 let due = entry.1 == 0 || now.duration_since(entry.0) >= NACK_AGAIN_AFTER;
                 if due && entry.1 < NACK_TRIES {
@@ -1059,18 +997,20 @@ impl Link {
     /// Asks the senders for a keyframe while the decoder waits for one.
     async fn request_keyframe(&mut self) {
         let Some(video) = self.video.as_mut() else { return };
-        if !video.decoder.needs_keyframe() || video.sources.is_empty() {
+        let ssrcs = video.keyframe_wanted();
+        if ssrcs.is_empty() {
             return;
         }
         if video.last_pli.is_some_and(|at| at.elapsed() < PLI_EVERY) {
             return;
         }
-        video.last_pli = Some(Instant::now());
         let (Some(cipher), Some(udp)) = (&self.cipher, &self.udp) else {
+            // Not connected yet: asked as soon as it is, not 2 s later.
             return;
         };
-        for ssrc in video.sources.keys() {
-            let (clear, body) = rtp::picture_loss(self.ssrc, *ssrc);
+        video.last_pli = Some(Instant::now());
+        for ssrc in ssrcs {
+            let (clear, body) = rtp::picture_loss(self.ssrc, ssrc);
             if let Ok(packet) = cipher.encrypt_rtcp(&clear, &body, self.nonce) {
                 if udp.send(&packet).await.is_ok() {
                     video.watch.keyframe_requests += 1;
@@ -1090,22 +1030,7 @@ impl Link {
         let mut ssrcs: Vec<u32> = info.streams.iter().map(|s| s.ssrc).collect();
         ssrcs.push(info.video_ssrc);
         ssrcs.retain(|s| *s != 0);
-        if ssrcs.is_empty() {
-            // Video stopped.
-            video.sources.retain(|_, (u, _)| *u != user);
-            let sources = &video.sources;
-            video.rtx.retain(|_, media| sources.contains_key(media));
-            return;
-        }
-        for ssrc in ssrcs {
-            if video.sources.len() >= MAX_VIDEO_SOURCES && !video.sources.contains_key(&ssrc) {
-                break;
-            }
-            video
-                .sources
-                .entry(ssrc)
-                .or_insert_with(|| (user.clone(), Depacketizer::default()));
-        }
+        video.set_user_sources(&user, &ssrcs);
         for s in &info.streams {
             if s.rtx_ssrc != 0 && video.sources.contains_key(&s.ssrc) {
                 video.rtx.insert(s.rtx_ssrc, s.ssrc);
@@ -1146,9 +1071,7 @@ impl Link {
             was_speaking |= self.speaking.remove(&s).unwrap_or(false);
         }
         if let Some(video) = self.video.as_mut() {
-            video.sources.retain(|_, (u, _)| u.as_str() != user_id);
-            let sources = &video.sources;
-            video.rtx.retain(|_, media| sources.contains_key(media));
+            video.remove_user(user_id);
         }
         was_speaking
     }
@@ -1180,6 +1103,8 @@ impl Link {
 /// it releases microphone and speakers.
 struct Media {
     options: VoiceOptions,
+    /// Our webcam, while on (kept across reconnections).
+    camera: Option<CameraFeed>,
     /// 1 ms system timer while the call is open, so the 20 ms voice timer
     /// is on time (see `audio::timer`).
     _fine_timer: crate::audio::timer::FineTimer,
@@ -1217,11 +1142,22 @@ struct Media {
 }
 
 impl Media {
+    /// What we send as video: our stream on a stream connection, our
+    /// webcam on a call's.
+    fn video_feed(&self) -> Option<(Arc<Outbox>, Quality)> {
+        match (&self.options.golive, &self.camera) {
+            (Some(g), _) => Some((g.outbox.clone(), g.quality)),
+            (None, Some(c)) => Some((c.outbox.clone(), c.quality)),
+            (None, None) => None,
+        }
+    }
+
     fn new(options: VoiceOptions) -> Self {
         let vad = VoiceActivity::new(options.audio.vad_threshold(), VAD_HANGOVER);
         Self {
             _fine_timer: crate::audio::timer::FineTimer::new(),
             options,
+            camera: None,
             playback: None,
             capture: None,
             mic_on: false,
@@ -1539,26 +1475,23 @@ pub async fn run<E: From<VoiceEvent> + Send + 'static>(
     run_with_video(server, options, None, tx).await;
 }
 
-/// Like [`run`]; for a stream (`server.stream`), the decoded video pictures
-/// go to `video`.
+/// Like [`run`], with the video of the others.
+///
+/// The webcams of a call, or the picture of a watched stream: their decoded
+/// pictures go to `video`; `shown` says whether they are wanted from the
+/// start (see [`VoiceHandle::show_video`]).
 pub async fn run_with_video<E: From<VoiceEvent> + Send + 'static>(
     server: VoiceServer,
     options: VoiceOptions,
-    video: Option<video_decoder::Sink>,
+    video: Option<(VideoSinks, bool)>,
     tx: UnboundedSender<E>,
 ) {
     let (cmd_tx, mut cmds) = mpsc::unbounded_channel();
     emit(&tx, VoiceEvent::Handle(VoiceHandle(cmd_tx)));
-    let mut link = Link::default();
-    if let (Some(_), Some(sink)) = (&server.stream, video) {
-        match VideoDecoder::start(sink) {
-            Ok(d) => link.video = Some(VideoIn::new(d)),
-            Err(e) => emit(
-                &tx,
-                VoiceEvent::AudioError(tf!("Video unavailable: {e:#}", "Video non disponibile: {e:#}")),
-            ),
-        }
-    }
+    let mut link = Link {
+        video: video.map(|(sinks, shown)| VideoIn::new(sinks, shown)),
+        ..Link::default()
+    };
     let mut media = Media::new(options);
     let mut attempts = 0;
     loop {
@@ -1591,6 +1524,31 @@ pub async fn run_with_video<E: From<VoiceEvent> + Send + 'static>(
             }
         }
     }
+}
+
+/// Op 12 (Video): our video's SSRCs and limits, or none (`video_ssrc` 0).
+fn video_announcement(audio_ssrc: u32, ours: Option<(&VideoOut, Quality)>) -> Value {
+    let Some((out, quality)) = ours else {
+        return json!({"op": 12, "d": {
+            "audio_ssrc": audio_ssrc, "video_ssrc": 0, "rtx_ssrc": 0, "streams": [],
+        }});
+    };
+    let (width, height) = quality.max_size();
+    json!({"op": 12, "d": {
+        "audio_ssrc": audio_ssrc, "video_ssrc": out.ssrc, "rtx_ssrc": out.rtx_ssrc,
+        "streams": [{
+            "type": "video", "rid": "100", "ssrc": out.ssrc, "rtx_ssrc": out.rtx_ssrc,
+            "active": true, "quality": 100,
+            "max_bitrate": quality.bitrate(), "max_framerate": quality.fps(),
+            "max_resolution": {"type": "fixed", "width": width, "height": height},
+        }],
+    }})
+}
+
+/// Op 15 (Media Sink Wants): every video at the best quality while it is
+/// shown, none otherwise.
+fn sink_wants(shown: bool) -> Value {
+    json!({"op": 15, "d": {"any": if shown { 100 } else { 0 }}})
 }
 
 #[derive(Deserialize)]
@@ -1729,6 +1687,8 @@ async fn session<E: From<VoiceEvent>>(
     let mut buf = vec![0u8; 2048];
 
     loop {
+        // Our video's frames, if we send any (a stream or the webcam).
+        let outbox = link.video_out.as_ref().map(|o| o.outbox.clone());
         tokio::select! {
             () = tick_opt(&mut heartbeat) => {
                 if pending_beat.is_some() {
@@ -1795,8 +1755,9 @@ async fn session<E: From<VoiceEvent>>(
                                 // Our stream: the screen, one quality.
                                 identify["video"] = json!(true);
                                 identify["streams"] = json!([{"type": "screen", "rid": "100", "quality": 100}]);
-                            } else if server.stream.is_some() {
-                                // Receiving a stream: video on, one quality.
+                            } else if link.video.is_some() {
+                                // Receiving video (a stream, or the webcams of
+                                // a call): video on, one quality.
                                 identify["video"] = json!(true);
                                 identify["streams"] = json!([{"type": "video", "rid": "100", "quality": 100}]);
                             }
@@ -1818,33 +1779,36 @@ async fn session<E: From<VoiceEvent>>(
                         link.ssrc = ready.ssrc;
                         link.udp = Some(udp);
                         link.cipher = None;
-                        if let Some(feed) = &media.options.golive {
-                            // The server's SSRCs for our video, or the usual ones after ours.
-                            let (video, rtx) = ready
-                                .streams
-                                .iter()
-                                .find(|s| s.ssrc != 0)
-                                .map_or_else(
-                                    || (ready.ssrc.wrapping_add(1), ready.ssrc.wrapping_add(2)),
-                                    |s| (s.ssrc, s.rtx_ssrc),
-                                );
-                            let rtx = if rtx == 0 { video.wrapping_add(1) } else { rtx };
-                            link.video_out = Some(VideoOut::new(feed.outbox.clone(), video, rtx));
-                        }
+                        // The server's SSRCs for our video, or the usual ones after ours.
+                        let (video, rtx) = ready
+                            .streams
+                            .iter()
+                            .find(|s| s.ssrc != 0)
+                            .map_or_else(
+                                || (ready.ssrc.wrapping_add(1), ready.ssrc.wrapping_add(2)),
+                                |s| (s.ssrc, s.rtx_ssrc),
+                            );
+                        let rtx = if rtx == 0 { video.wrapping_add(1) } else { rtx };
+                        link.video_ssrcs = Some((video, rtx));
+                        link.video_out = media.video_feed().map(|(outbox, _)| VideoOut::new(outbox, video, rtx));
                         let mut select = json!({
                             "protocol": "udp",
                             "data": {"address": address, "port": port, "mode": mode.name()},
                         });
-                        if server.stream.is_some() {
-                            // Only H.264: watching, we only decode (the server
-                            // makes the streamer send something we can
-                            // decode); streaming, we also encode.
-                            let encode = media.options.golive.is_some();
+                        // H.264 whenever video may go either way: decoded when
+                        // we receive (a watched stream, the webcams of a call),
+                        // encoded when we may send (our stream, and on every
+                        // call's connection our webcam, which can be turned on
+                        // at any time after this). Never offered, the server
+                        // does not take our video.
+                        let decode = server.stream.is_some() || link.video.is_some();
+                        let encode = media.options.golive.is_some() || server.stream.is_none();
+                        if decode || encode {
                             select["codecs"] = json!([
                                 {"name": "opus", "type": "audio", "priority": 1000, "payload_type": rtp::OPUS_PAYLOAD_TYPE},
                                 {"name": "H264", "type": "video", "priority": 1000,
                                  "payload_type": rtp::H264_PAYLOAD_TYPE, "rtx_payload_type": rtp::H264_RTX_PAYLOAD_TYPE,
-                                 "encode": encode, "decode": true},
+                                 "encode": encode, "decode": decode},
                             ]);
                         }
                         send_json(&mut sink, &json!({"op": 1, "d": select})).await?;
@@ -1873,31 +1837,25 @@ async fn session<E: From<VoiceEvent>>(
                         link.reported = None;
                         send_replies(&mut sink, replies).await?;
                         info!("voice: connected ({}), DAVE v{}", mode.name(), sd.dave_protocol_version);
-                        if let (Some(feed), Some(out)) = (&media.options.golive, &link.video_out) {
-                            // Our video: its SSRCs and limits, then our sound's SSRC.
-                            let (width, height) = feed.quality.max_size();
-                            send_json(&mut sink, &json!({"op": 12, "d": {
-                                "audio_ssrc": link.ssrc, "video_ssrc": out.ssrc, "rtx_ssrc": out.rtx_ssrc,
-                                "streams": [{
-                                    "type": "video", "rid": "100", "ssrc": out.ssrc, "rtx_ssrc": out.rtx_ssrc,
-                                    "active": true, "quality": 100,
-                                    "max_bitrate": feed.quality.bitrate(), "max_framerate": feed.quality.fps(),
-                                    "max_resolution": {"type": "fixed", "width": width, "height": height},
-                                }],
-                            }})).await?;
-                            send_json(
-                                &mut sink,
-                                // 2 = "soundshare": the stream's sound, not a microphone.
-                                &json!({"op": 5, "d": {"speaking": 2, "delay": 0, "ssrc": link.ssrc}}),
-                            )
-                            .await?;
+                        if let (Some(out), Some((_, quality))) = (&link.video_out, media.video_feed()) {
+                            // Our video: its SSRCs and limits.
+                            send_json(&mut sink, &video_announcement(link.ssrc, Some((out, quality)))).await?;
+                            if media.options.golive.is_some() {
+                                send_json(
+                                    &mut sink,
+                                    // 2 = "soundshare": the stream's sound, not a microphone.
+                                    &json!({"op": 5, "d": {"speaking": 2, "delay": 0, "ssrc": link.ssrc}}),
+                                )
+                                .await?;
+                            }
                             out.outbox.request_keyframe();
-                        } else if server.stream.is_some() {
-                            // We send no video; then "send everything at the best quality".
-                            send_json(&mut sink, &json!({"op": 12, "d": {
-                                "audio_ssrc": link.ssrc, "video_ssrc": 0, "rtx_ssrc": 0, "streams": [],
-                            }})).await?;
-                            send_json(&mut sink, &json!({"op": 15, "d": {"any": 100}})).await?;
+                        } else if link.video.is_some() {
+                            // We send no video.
+                            send_json(&mut sink, &video_announcement(link.ssrc, None)).await?;
+                        }
+                        if let Some(video) = &link.video {
+                            // What we want to receive.
+                            send_json(&mut sink, &sink_wants(video.wanted())).await?;
                         }
                         emit(tx, VoiceEvent::Connected { mode: mode.name() });
                         link.report_encryption(tx);
@@ -1984,7 +1942,7 @@ async fn session<E: From<VoiceEvent>>(
                 link.on_udp(&buf[..n], media);
                 link.resend_lost().await?;
             }
-            () = outbox_ready(media.options.golive.as_ref()) => link.send_video().await?,
+            () = outbox_ready(outbox.as_deref()) => link.send_video().await?,
             cmd = cmds.recv() => match cmd {
                 Some(VoiceCommand::Microphone(on)) => media.set_microphone(on, tx),
                 Some(VoiceCommand::Deafen(on)) => media.set_deafened(on, tx),
@@ -2001,6 +1959,30 @@ async fn session<E: From<VoiceEvent>>(
                     emit(tx, VoiceEvent::VerificationCode { user_id, code });
                 }
                 // Leaving, or nobody holds a handle any more
+                Some(VoiceCommand::Camera(feed)) => {
+                    // Only on a call's connection (not a stream's).
+                    if media.options.golive.is_none() && server.stream.is_none() {
+                        media.camera = feed;
+                        link.video_out = None;
+                        if let (Some((video, rtx)), Some((outbox, quality))) = (link.video_ssrcs, media.video_feed()) {
+                            link.video_out = Some(VideoOut::new(outbox, video, rtx));
+                            if link.ready() {
+                                if let Some(out) = &link.video_out {
+                                    send_json(&mut sink, &video_announcement(link.ssrc, Some((out, quality)))).await?;
+                                    out.outbox.request_keyframe();
+                                }
+                            }
+                        } else if link.ready() {
+                            send_json(&mut sink, &video_announcement(link.ssrc, None)).await?;
+                        }
+                    }
+                }
+                Some(VoiceCommand::ShowVideo(on)) => {
+                    let changed = link.video.as_mut().is_some_and(|v| v.set_wanted(on));
+                    if changed && link.ready() {
+                        send_json(&mut sink, &sink_wants(on)).await?;
+                    }
+                }
                 Some(VoiceCommand::Leave) | None => {
                     close(&mut sink).await;
                     return Ok(());
@@ -2056,28 +2038,26 @@ async fn session<E: From<VoiceEvent>>(
                     );
                 }
                 if let Some(video) = &mut link.video {
-                    let shared = &video.decoder.shared;
-                    link.stats.video_frames = shared.decoded.load(std::sync::atomic::Ordering::Relaxed);
-                    link.stats.video_dropped = shared.dropped.load(std::sync::atomic::Ordering::Relaxed);
-                    video.watch.second(link.stats.video_frames);
-                    if seconds.is_multiple_of(60) {
-                        video.watch.minute(
-                            link.stats.video_frames,
-                            link.stats.video_dropped,
-                            link.stats.video_nacked,
-                        );
-                    }
-                    let shared = &video.decoder.shared;
-                    if seconds.is_multiple_of(5) {
-                        let s = &link.stats;
-                        debug!(
-                            "video: {} decoded, {} dropped ({} decode errors), {} packets asked again, {} retransmitted",
-                            s.video_frames,
-                            s.video_dropped,
-                            shared.errors.load(std::sync::atomic::Ordering::Relaxed),
-                            s.video_nacked,
-                            s.video_retransmitted
-                        );
+                    let totals = video.totals();
+                    link.stats.video_frames = totals.decoded;
+                    link.stats.video_dropped = totals.dropped;
+                    if video.wanted() {
+                        video.watch.second(totals.decoded);
+                        if seconds.is_multiple_of(60) {
+                            video.watch.minute(totals.decoded, totals.dropped, link.stats.video_nacked);
+                        }
+                        if seconds.is_multiple_of(5) && !video.sources.is_empty() {
+                            let s = &link.stats;
+                            debug!(
+                                "video: {} sources, {} decoded, {} dropped ({} decode errors), {} packets asked again, {} retransmitted",
+                                video.sources.len(),
+                                s.video_frames,
+                                s.video_dropped,
+                                totals.errors,
+                                s.video_nacked,
+                                s.video_retransmitted
+                            );
+                        }
                     }
                 }
                 if link.ready() {
@@ -2266,9 +2246,9 @@ async fn transmit_stream_sound(link: &mut Link, media: &mut Media) -> Result<()>
 }
 
 /// Waits for our encoder's next frame; never ready without a stream.
-async fn outbox_ready(feed: Option<&GoLiveFeed>) {
-    match feed {
-        Some(f) => f.outbox.notify.notified().await,
+async fn outbox_ready(outbox: Option<&Outbox>) {
+    match outbox {
+        Some(o) => o.notify.notified().await,
         None => std::future::pending().await,
     }
 }
@@ -2696,6 +2676,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn our_webcam_goes_out_on_the_call_and_stops() {
+        let mock = mock::start(MockConfig {
+            users: vec!["901".into()],
+            heartbeat_ms: 100,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let running = crate::capture::start_camera(true, None).unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel::<VoiceEvent>();
+        // A call's connection, with the others' video.
+        let sinks: VideoSinks = Arc::new(|_: &str| None);
+        let task = tokio::spawn(run_with_video(
+            server(&mock.endpoint),
+            VoiceOptions::default(),
+            Some((sinks, false)),
+            tx,
+        ));
+        let Some(VoiceEvent::Handle(handle)) = rx.recv().await else {
+            panic!("the first event must be the handle")
+        };
+        wait_for(&mut rx, |e| {
+            matches!(e, VoiceEvent::Encryption(Encryption::Active { .. }))
+        })
+        .await;
+        // Nothing before the webcam is turned on.
+        assert_eq!(mock.video.frames.load(Ordering::Relaxed), 0);
+        handle.set_camera(Some(CameraFeed {
+            outbox: running.outbox(),
+            quality: crate::capture::CAMERA_QUALITY,
+        }));
+        timeout(Duration::from_secs(20), async {
+            while mock.video.frames.load(Ordering::Relaxed) < 20
+                || mock.video.keyframes.load(Ordering::Relaxed) < 1
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the webcam did not reach the server");
+        // Turned off: nothing more goes out.
+        handle.set_camera(None);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let sent = mock.video.frames.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(mock.video.frames.load(Ordering::Relaxed), sent);
+        handle.leave();
+        let closed = wait_for(&mut rx, |e| matches!(e, VoiceEvent::Closed(_))).await;
+        assert!(matches!(closed, VoiceEvent::Closed(None)));
+        task.await.unwrap();
+        drop(running);
+    }
+
+    #[tokio::test]
+    async fn a_webcam_turned_on_later_is_offered_as_h264() {
+        // A call's connection that receives no video (`run`), and our
+        // webcam turned on only once connected: Select Protocol has already
+        // gone, so it must have offered H.264 for sending; the test server,
+        // like Discord, takes no video in a codec that was not offered.
+        let mock = mock::start(MockConfig {
+            users: vec!["901".into()],
+            heartbeat_ms: 100,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let running = crate::capture::start_camera(true, None).unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel::<VoiceEvent>();
+        let task = tokio::spawn(run(server(&mock.endpoint), VoiceOptions::default(), tx));
+        let Some(VoiceEvent::Handle(handle)) = rx.recv().await else {
+            panic!("the first event must be the handle")
+        };
+        wait_for(&mut rx, |e| {
+            matches!(e, VoiceEvent::Encryption(Encryption::Active { .. }))
+        })
+        .await;
+        handle.set_camera(Some(CameraFeed {
+            outbox: running.outbox(),
+            quality: crate::capture::CAMERA_QUALITY,
+        }));
+        timeout(Duration::from_secs(20), async {
+            while mock.video.keyframes.load(Ordering::Relaxed) < 1 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the webcam's video was not taken: H.264 not offered");
+        handle.leave();
+        wait_for(&mut rx, |e| matches!(e, VoiceEvent::Closed(_))).await;
+        task.await.unwrap();
+        drop(running);
+    }
+
+    #[tokio::test]
     async fn we_commit_when_others_join_after_us() {
         let mock = mock::start(MockConfig {
             users: vec!["901".into()],
@@ -2855,31 +2929,5 @@ mod tests {
         link.resume_timestamp_at(start);
         link.resume_timestamp_at(start + Duration::from_millis(40));
         assert_eq!(link.timestamp, 960);
-    }
-
-    #[test]
-    fn the_stall_watch_tells_missing_packets_from_missing_pictures() {
-        let mut w = StallWatch::default();
-        let start = Instant::now();
-        w.packet(start);
-        w.packet(start + Duration::from_millis(20));
-        w.second(1); // packets and a picture
-        w.second(1); // no packets: the sender or the network
-        w.packet(start + Duration::from_millis(2_020));
-        w.second(1); // packets, no new picture: Rico's side
-        assert_eq!((w.silent_seconds, w.stuck_seconds), (1, 1));
-        assert_eq!(w.stalls, 1);
-        assert_eq!(w.longest, Duration::from_secs(2));
-        w.minute(1, 0, 0);
-        assert_eq!((w.packets, w.stalls, w.silent_seconds), (0, 0, 0));
-        // A minute with no video at all is counted too (and logged).
-        for _ in 0..60 {
-            w.second(1);
-        }
-        assert_eq!(w.silent_seconds, 60);
-        assert!(
-            w.last_packet.is_some(),
-            "the next gap is measured from the last packet"
-        );
     }
 }

@@ -6187,6 +6187,7 @@ dependencies = [
  "tract-onnx",
  "unicode-width",
  "wasapi",
+ "windows 0.62.2",
  "windows-capture",
  "windows-registry",
  "windows-sys 0.61.2",

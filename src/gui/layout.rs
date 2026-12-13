@@ -315,6 +315,8 @@ impl Gui {
                     let in_voice = self.voice.as_ref().is_some_and(|v| v.channel_id == id);
                     let press = if selectable {
                         Some(Message::OpenChannel(id.clone()))
+                    } else if in_voice {
+                        Some(Message::OpenCall)
                     } else if is_voice && !locked {
                         Some(Message::JoinVoice(id.clone()))
                     } else {
