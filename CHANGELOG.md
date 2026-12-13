@@ -9,6 +9,14 @@ brackets are pull requests.
 
 ## 0.21.0 — unreleased
 
+- **Rico installs in its own folder**: `%LOCALAPPDATA%\Programs\Rico`
+  instead of the `…\Programs\ferrocord` left from the old name. Updating an
+  old installation moves it there: the old folder loses only Rico's program
+  files (and goes if then empty; anything else in it keeps it), the
+  desktop and taskbar shortcuts are pointed at the new folder, and the
+  settings and data (`%APPDATA%\rico`, `%LOCALAPPDATA%\rico`) are untouched.
+  `scripts/test-installer.ps1` checks the move on Windows with test names,
+  without touching the installed Rico.
 - **Messages on several lines** (#107, reported by laurantoce): in the
   message field Enter sends and Shift+Enter starts a new line, as on
   Discord. Long text wraps instead of running off to the right, and the

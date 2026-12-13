@@ -429,8 +429,12 @@ start and the file is deleted.
 moves the old settings and log folders (`…\ferrocord\ferrocord\…`) to the
 new ones and the saved token from the `ferrocord` keychain entry to the
 `rico` one, so you stay signed in with the same settings. The installer
-updates the old installation in place and removes `ferrocord.exe`,
-`ferrocord-tui.exe` and the old shortcuts.
+updates the old installation and, from 0.21.0, moves the program from
+`%LOCALAPPDATA%\Programs\ferrocord` to `%LOCALAPPDATA%\Programs\Rico`: the
+old folder loses Rico's program files and is removed (a file of yours
+there keeps it), and the desktop shortcut, the one pinned to the taskbar
+and the Start menu ones open Rico from the new folder. Settings and data are
+not in that folder and do not move.
 
 The chosen language is saved in a file called `language`, the other settings
 in `settings.json`, both in the configuration folder
