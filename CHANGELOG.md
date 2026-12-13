@@ -31,9 +31,12 @@ brackets are pull requests.
   `Windows.Media.Capture`, shared with other programs, 720p at 30 fps,
   H.264, end-to-end encrypted with DAVE like the voice). The camera opens
   only on that click and is released when turned off, when leaving the
-  channel or closing Rico. The others' webcams are asked for (op 15) and
-  decoded only while the call view is on screen: in the chat they cost no
-  CPU; at most 8 video sources per connection, one decoder thread each.
+  channel or closing Rico. The others' webcams are decoded only while the
+  call view is on screen: in the chat they cost no CPU; at most 8 video
+  sources per connection, one decoder thread each. They are still received
+  out of sight: asking the server to stop them (op 15 `any: 0`) silences the
+  voice too, which made 0.21.0-rc.1 go quiet after Esc, "Back to chat" or
+  even on joining before the call view opened.
   The call connection now announces video and H.264 to the voice server,
   as Discord's clients do. Demo: people with a webcam show a moving test
   picture, yours is the test picture too.

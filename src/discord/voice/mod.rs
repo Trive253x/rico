@@ -414,7 +414,8 @@ impl VoiceHandle {
     }
 
     /// The others' video is shown (`true`) or out of sight: hidden, it is
-    /// neither asked for nor decoded.
+    /// not decoded (still received: the server cannot be asked to stop the
+    /// video alone).
     pub fn show_video(&self, shown: bool) {
         let _ = self.0.send(VoiceCommand::ShowVideo(shown));
     }
@@ -1545,10 +1546,12 @@ fn video_announcement(audio_ssrc: u32, ours: Option<(&VideoOut, Quality)>) -> Va
     }})
 }
 
-/// Op 15 (Media Sink Wants): every video at the best quality while it is
-/// shown, none otherwise.
-fn sink_wants(shown: bool) -> Value {
-    json!({"op": 15, "d": {"any": if shown { 100 } else { 0 }}})
+/// Op 15 (Media Sink Wants): everything at the best quality. Never `any: 0`:
+/// Discord applies it to every stream, voice included (0.21.0-rc.1 went
+/// silent when the call view closed). Video out of sight is still received,
+/// only not decoded ([`VoiceHandle::show_video`]).
+fn sink_wants() -> Value {
+    json!({"op": 15, "d": {"any": 100}})
 }
 
 #[derive(Deserialize)]
@@ -1853,9 +1856,9 @@ async fn session<E: From<VoiceEvent>>(
                             // We send no video.
                             send_json(&mut sink, &video_announcement(link.ssrc, None)).await?;
                         }
-                        if let Some(video) = &link.video {
+                        if link.video.is_some() {
                             // What we want to receive.
-                            send_json(&mut sink, &sink_wants(video.wanted())).await?;
+                            send_json(&mut sink, &sink_wants()).await?;
                         }
                         emit(tx, VoiceEvent::Connected { mode: mode.name() });
                         link.report_encryption(tx);
@@ -1977,10 +1980,10 @@ async fn session<E: From<VoiceEvent>>(
                         }
                     }
                 }
+                // Only whether it is decoded: nothing asked of the server.
                 Some(VoiceCommand::ShowVideo(on)) => {
-                    let changed = link.video.as_mut().is_some_and(|v| v.set_wanted(on));
-                    if changed && link.ready() {
-                        send_json(&mut sink, &sink_wants(on)).await?;
+                    if let Some(v) = link.video.as_mut() {
+                        v.set_wanted(on);
                     }
                 }
                 Some(VoiceCommand::Leave) | None => {
@@ -2767,6 +2770,56 @@ mod tests {
         wait_for(&mut rx, |e| matches!(e, VoiceEvent::Closed(_))).await;
         task.await.unwrap();
         drop(running);
+    }
+
+    /// Waits for statistics with at least `at_least` frames decoded.
+    async fn decoded_after(rx: &mut mpsc::UnboundedReceiver<VoiceEvent>, at_least: u64) -> u64 {
+        loop {
+            match rx.recv().await {
+                Some(VoiceEvent::Stats(s)) if s.decoded >= at_least => return s.decoded,
+                Some(_) => {}
+                None => panic!("closed"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn hiding_the_video_keeps_the_voice() {
+        // The call view closed (Esc to the mini player, back to the chat):
+        // the others' video is no longer decoded, but their voice must keep
+        // coming. The test server, like Discord, forwards nothing at all
+        // after Media Sink Wants `any: 0`.
+        let mock = mock::start(MockConfig {
+            users: vec!["901".into()],
+            heartbeat_ms: 100,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel::<VoiceEvent>();
+        let sinks: VideoSinks = Arc::new(|_: &str| None);
+        // As the interface starts it: the video not shown yet.
+        let task = tokio::spawn(run_with_video(
+            server(&mock.endpoint),
+            VoiceOptions::default(),
+            Some((sinks, false)),
+            tx,
+        ));
+        let Some(VoiceEvent::Handle(handle)) = rx.recv().await else {
+            panic!("the first event must be the handle")
+        };
+        let first = timeout(Duration::from_secs(10), decoded_after(&mut rx, 10))
+            .await
+            .expect("no voice with the video not shown yet");
+        handle.show_video(true);
+        handle.show_video(false);
+        let later = timeout(Duration::from_secs(10), decoded_after(&mut rx, first + 50))
+            .await
+            .expect("the voice stopped when the video was hidden");
+        assert!(later > first);
+        handle.leave();
+        wait_for(&mut rx, |e| matches!(e, VoiceEvent::Closed(_))).await;
+        task.await.unwrap();
     }
 
     #[tokio::test]

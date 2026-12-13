@@ -350,7 +350,7 @@ impl Gui {
     }
 
     /// Tells the voice connection whether the webcams are on screen (out of
-    /// sight they are neither asked for nor decoded), and keeps a picture
+    /// sight they are not decoded), and keeps a picture
     /// slot only for whoever has the webcam on in our channel.
     pub(super) fn sync_video_shown(&mut self) {
         let shown = self.call_shown();
