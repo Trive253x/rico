@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use iced::advanced::image as core_image;
@@ -24,6 +24,7 @@ use iced::advanced::widget::{tree, Tree};
 use iced::advanced::{renderer, Clipboard, Shell, Widget};
 use iced::alignment::Vertical;
 use iced::widget::image::{self as img, FilterMethod};
+use iced::widget::svg;
 use iced::widget::text::Shaping;
 use iced::widget::{column, container, mouse_area, opaque, row, rule, slider, space, stack, text};
 use iced::{border, mouse, window, Border, ContentFit, Element, Event, Length, Rectangle, Rotation, Size};
@@ -183,10 +184,14 @@ impl Watching {
         self.list.iter_mut()
     }
 
+    /// Where whoever streams it is in the list.
+    fn index_of(&self, user_id: &str) -> Option<usize> {
+        self.list.iter().position(|w| w.stream.user_id == user_id)
+    }
+
     /// The one in focus, if any.
     pub fn focused(&self) -> Option<&WatchUi> {
-        let user = self.focus.as_deref()?;
-        self.list.iter().find(|w| w.stream.user_id == user)
+        self.of(self.focus.as_deref()?)
     }
 
     /// The one shown big: in focus, or the only one (two or more without
@@ -203,21 +208,18 @@ impl Watching {
     }
 
     pub fn current_mut(&mut self) -> Option<&mut WatchUi> {
-        let i = self
-            .focus
-            .as_deref()
-            .and_then(|u| self.list.iter().position(|w| w.stream.user_id == u))
-            .unwrap_or(0);
+        let i = self.focus.as_deref().and_then(|u| self.index_of(u)).unwrap_or(0);
         self.list.get_mut(i)
     }
 
     /// Whoever streams it.
     pub fn of(&self, user_id: &str) -> Option<&WatchUi> {
-        self.list.iter().find(|w| w.stream.user_id == user_id)
+        self.list.get(self.index_of(user_id)?)
     }
 
     pub fn of_mut(&mut self, user_id: &str) -> Option<&mut WatchUi> {
-        self.list.iter_mut().find(|w| w.stream.user_id == user_id)
+        let i = self.index_of(user_id)?;
+        self.list.get_mut(i)
     }
 
     /// By Discord's stream key (gateway events).
@@ -242,7 +244,7 @@ impl Watching {
     }
 
     pub fn remove(&mut self, user_id: &str) -> Option<WatchUi> {
-        let i = self.list.iter().position(|w| w.stream.user_id == user_id)?;
+        let i = self.index_of(user_id)?;
         if self.focus.as_deref() == Some(user_id) {
             self.focus = None;
         }
@@ -338,6 +340,12 @@ impl WatchUi {
         } else {
             self.volume
         }
+    }
+
+    /// Its sound muted or back.
+    pub fn toggle_muted(&mut self) {
+        self.muted = !self.muted;
+        self.apply_volume();
     }
 
     /// Sends the volume to the stream connection (if it is there yet).
@@ -448,15 +456,6 @@ pub fn stage<'a>(
     container(stage).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The name of who is streaming in this server.
-fn streamer_name(w: &WatchUi, store: &Store) -> String {
-    let s = &w.stream;
-    store.users.get(&s.user_id).map_or_else(
-        || t("someone", "qualcuno").into(),
-        |u| store.name_in(Some(&s.guild_id), u),
-    )
-}
-
 fn channel_name(w: &WatchUi, store: &Store) -> String {
     store
         .channel_names
@@ -515,7 +514,7 @@ fn who_card<'a>(
     images: &'a HashMap<String, Preview>,
 ) -> Element<'a, Message> {
     let s = &w.stream;
-    let name = streamer_name(w, store);
+    let name = w.stream.streamer_name(store);
     let image = store
         .avatar_url(Some(&s.guild_id), &s.user_id, super::AVATAR_PX)
         .and_then(|a| images.get(&a));
@@ -605,10 +604,7 @@ fn others_strip<'a>(
     .spacing(8)
     .align_x(iced::alignment::Horizontal::Right);
     for other in others.iter().take(MAX_OTHER_STREAMS) {
-        let name = store.users.get(&other.user_id).map_or_else(
-            || t("someone", "qualcuno").into(),
-            |u| store.name_in(Some(&other.guild_id), u),
-        );
+        let name = other.streamer_name(store);
         // Also watched: live, and a click puts it in focus.
         let live = watching.of(&other.user_id);
         let picture: Element<'a, Message> = match live {
@@ -713,7 +709,7 @@ pub fn mini_view<'a>(
     ];
     let mut bar = row![
         live_badge(w, 9),
-        text(streamer_name(w, store))
+        text(w.stream.streamer_name(store))
             .size(13)
             .font(SEMIBOLD)
             .shaping(Shaping::Advanced)
@@ -778,43 +774,48 @@ pub fn mini_view<'a>(
 
 const CONTROL: f32 = 40.0;
 
-/// The stream's sound: on or muted (off when the whole call's sound is off).
-fn stream_sound_button<'a>(w: &WatchUi, voice: Option<&VoiceUi>, size: f32) -> Element<'a, Message> {
+/// A watched stream's sound: on or muted (off when the whole call's sound
+/// is off). The same button in the window, the mini player and the
+/// side-by-side tiles.
+pub fn stream_sound_button<'a>(w: &WatchUi, voice: Option<&VoiceUi>, size: f32) -> Element<'a, Message> {
+    let (image, kind, tip, press) = sound_control(w, voice);
+    control_button(image, kind, tip.into(), press, size)
+}
+
+/// What [`stream_sound_button`] shows: icon, look, tip and its click (none
+/// while deafened: the whole call's sound decides).
+fn sound_control(
+    w: &WatchUi,
+    voice: Option<&VoiceUi>,
+) -> (
+    &'static LazyLock<svg::Handle>,
+    Control,
+    &'static str,
+    Option<Message>,
+) {
     let deafened = voice.is_some_and(|v| v.deafened);
-    let (image, kind, tip) = if w.muted || deafened || w.volume == 0.0 {
-        (
-            &icons::VOLUME_OFF,
-            Control::Off,
-            if deafened {
-                t(
-                    "Sound is off for the whole call",
-                    "L'audio è disattivato per tutta la chiamata",
-                )
-            } else {
-                t(
-                    "Stream muted: click to hear it",
-                    "Diretta muta: clic per sentirla",
-                )
-            },
-        )
+    let press = (!deafened).then(|| Message::ToggleStreamSound(w.stream.user_id.clone()));
+    if deafened {
+        let tip = t(
+            "Sound is off for the whole call",
+            "L'audio è disattivato per tutta la chiamata",
+        );
+        return (&icons::VOLUME_OFF, Control::Off, tip, press);
+    }
+    if w.muted || w.volume == 0.0 {
+        let tip = t(
+            "Stream muted: click to hear it",
+            "Diretta muta: clic per sentirla",
+        );
+        return (&icons::VOLUME_OFF, Control::Off, tip, press);
+    }
+    let image = if w.volume < 0.5 {
+        &icons::VOLUME_LOW
     } else {
-        (
-            if w.volume < 0.5 {
-                &icons::VOLUME_LOW
-            } else {
-                &icons::VOLUME
-            },
-            Control::On,
-            t("Click to mute the stream", "Clic per silenziare la diretta"),
-        )
+        &icons::VOLUME
     };
-    control_button(
-        image,
-        kind,
-        tip.into(),
-        (!deafened).then_some(Message::ToggleStreamSound),
-        size,
-    )
+    let tip = t("Click to mute the stream", "Clic per silenziare la diretta");
+    (image, Control::On, tip, press)
 }
 
 /// The controls floating over the bottom of the video.
@@ -1193,6 +1194,25 @@ mod watching_tests {
             true,
             1.0,
         )
+    }
+
+    #[test]
+    fn a_stream_sound_button_follows_the_call_sound() {
+        // The same button in the window, the mini player and the side-by-side
+        // tiles: it acts on its own stream, and while the whole call's sound
+        // is off it shows off and does nothing.
+        let mut w = watch_of("a");
+        let mut voice = VoiceUi::new("1".into(), "2".into(), true, 0);
+        let (_, kind, _, press) = sound_control(&w, Some(&voice));
+        assert_eq!(kind, Control::On);
+        assert!(matches!(press, Some(Message::ToggleStreamSound(u)) if u == "a"));
+        w.toggle_muted();
+        assert_eq!(sound_control(&w, Some(&voice)).1, Control::Off);
+        w.toggle_muted();
+        voice.deafened = true;
+        let (_, kind, _, press) = sound_control(&w, Some(&voice));
+        assert_eq!(kind, Control::Off);
+        assert!(press.is_none());
     }
 
     #[test]

@@ -45,6 +45,16 @@ pub struct StreamRef {
     pub user_id: String,
 }
 
+impl StreamRef {
+    /// The name of who streams, in that server ("someone" if unknown).
+    pub fn streamer_name(&self, store: &Store) -> String {
+        store.users.get(&self.user_id).map_or_else(
+            || t("someone", "qualcuno").into(),
+            |u| store.name_in(Some(&self.guild_id), u),
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum PreviewState {
     Loading,
@@ -114,10 +124,7 @@ pub fn hover_card<'a>(
     images: &'a HashMap<String, Preview>,
     in_channel: bool,
 ) -> Element<'a, Message> {
-    let name = store.users.get(&s.user_id).map_or_else(
-        || t("someone", "qualcuno").into(),
-        |u| store.name_in(Some(&s.guild_id), u),
-    );
+    let name = s.streamer_name(store);
     let note = |m: &str| -> Element<'a, Message> {
         container(
             text(m.to_string())
@@ -201,10 +208,7 @@ pub fn view<'a>(
     in_channel: bool,
 ) -> Element<'a, Message> {
     let s = &v.stream;
-    let name = store.users.get(&s.user_id).map_or_else(
-        || t("someone", "qualcuno").into(),
-        |u| store.name_in(Some(&s.guild_id), u),
-    );
+    let name = s.streamer_name(store);
     let channel = store
         .channel_names
         .get(&s.channel_id)

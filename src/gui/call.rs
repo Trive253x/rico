@@ -289,10 +289,7 @@ fn tile<'a>(c: Context<'a>, user_id: String, name: String, size: (f32, f32)) -> 
 fn streams_grid<'a>(c: Context<'a>, streams: &[StreamRef]) -> Element<'a, Message> {
     let mut grid = row![].spacing(16);
     for s in streams {
-        let name = c.store.users.get(&s.user_id).map_or_else(
-            || t("someone", "qualcuno").into(),
-            |u| c.store.name_in(Some(&s.guild_id), u),
-        );
+        let name = s.streamer_name(c.store);
         let picture = stream_ui::preview_picture(s, c.hover, c.images, BIG_TILE);
         let caption = row![
             badge("LIVE", pal::red()),
@@ -359,35 +356,28 @@ fn watched_stage<'a>(c: Context<'a>, count: usize, streams: &[StreamRef]) -> Ele
     )
 }
 
+/// The buttons over a side-by-side tile (as the mini player's).
+const TILE_BUTTON: f32 = 32.0;
+
 /// One watched stream in the side-by-side view.
 fn live_tile<'a>(c: Context<'a>, w: &'a WatchUi, size: (f32, f32)) -> Element<'a, Message> {
     let user = w.stream.user_id.clone();
-    let name = c.store.users.get(&user).map_or_else(
-        || t("someone", "qualcuno").into(),
-        |u| c.store.name_in(Some(&w.stream.guild_id), u),
-    );
+    let name = w.stream.streamer_name(c.store);
     let video: Element<'a, Message> = match &w.status {
         super::watch::Status::Ended(reason) => container(text(reason.clone()).size(13).color(pal::muted()))
             .center(Length::Fill)
             .into(),
         _ => VideoView::new(w.frames.clone()).into(),
     };
-    let sound = button(super::icons::icon(
-        if w.muted {
-            &icons::VOLUME_OFF
-        } else {
-            &icons::VOLUME
-        },
-        16.0,
-        pal::text(),
-    ))
-    .padding(6)
-    .on_press(Message::ToggleStreamSoundOf(user.clone()))
-    .style(ghost);
-    let close = button(super::icons::icon(&icons::CLOSE, 16.0, pal::text()))
-        .padding(6)
-        .on_press(Message::StopWatchingOf(user.clone()))
-        .style(ghost);
+    // The same buttons as the window's and the mini player's.
+    let sound = super::watch::stream_sound_button(w, Some(c.voice), TILE_BUTTON);
+    let close = voice_ui::control_button(
+        &icons::CLOSE,
+        Control::On,
+        t("Stop watching", "Smetti di guardare").into(),
+        Some(Message::StopWatchingOf(user.clone())),
+        TILE_BUTTON,
+    );
     let caption = container(
         row![
             badge("LIVE", pal::red()),
@@ -398,7 +388,7 @@ fn live_tile<'a>(c: Context<'a>, w: &'a WatchUi, size: (f32, f32)) -> Element<'a
     )
     .padding([4, 8])
     .style(rounded(overlay(), 4.0));
-    let buttons = container(row![sound, close].spacing(2)).style(rounded(overlay(), 6.0));
+    let buttons = row![sound, close].spacing(6);
     let tile = stack![
         container(video)
             .width(Length::Fill)

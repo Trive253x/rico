@@ -1004,7 +1004,7 @@ fn watching_a_stream_in_the_demo() {
         let _ = gui.update(Message::StreamVolumeStep(1));
     }
     assert_eq!(volume(&gui), (2.0, 2.0));
-    let _ = gui.update(Message::ToggleStreamSound);
+    let _ = gui.update(Message::ToggleStreamSound("901".into()));
     assert_eq!(volume(&gui), (2.0, 0.0));
     let _ = gui.view();
     let _ = gui.update(Message::StreamVolumeStep(-1));
@@ -1150,7 +1150,7 @@ fn stream_window_people_and_full_screen() {
     assert_eq!(gui.watching.current().unwrap().stream.user_id, "902");
     let _ = gui.view();
     // Its sound, from the side-by-side view, only for him.
-    let _ = gui.update(Message::ToggleStreamSoundOf("901".into()));
+    let _ = gui.update(Message::ToggleStreamSound("901".into()));
     assert!(gui.watching.of("901").unwrap().muted);
     assert!(!gui.watching.of("902").unwrap().muted);
     // Back side by side; × on one leaves the other.
