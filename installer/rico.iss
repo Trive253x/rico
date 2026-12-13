@@ -5,18 +5,38 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
+; Nomi cambiati solo per provare l'installer senza toccare il Rico
+; installato (scripts/test-installer.ps1): AppId, cartella, cartella
+; vecchia da togliere e nome dei collegamenti.
+#ifndef AppGuid
+  #define AppGuid "6B0E4F8C-3B1D-4E7A-9C2F-8A5D1E3B7C40"
+#endif
+#ifndef AppDirName
+  #define AppDirName "Rico"
+#endif
+#ifndef OldDirName
+  #define OldDirName "ferrocord"
+#endif
+#ifndef LinkName
+  #define LinkName "Rico"
+#endif
 
 [Setup]
 ; Lo stesso AppId di quando il programma si chiamava ferrocord (fino alla
 ; 0.12): l'installer aggiorna quella installazione invece di affiancarne
-; un'altra (e ne riusa la cartella).
-AppId={{6B0E4F8C-3B1D-4E7A-9C2F-8A5D1E3B7C40}
+; un'altra.
+AppId={{{#AppGuid}}
 AppName=Rico
 AppVersion={#AppVersion}
 AppVerName=Rico {#AppVersion}
 AppPublisher=Tommaso
-DefaultDirName={autopf}\Rico
-DefaultGroupName=Rico
+DefaultDirName={autopf}\{#AppDirName}
+; Sempre nella cartella "Rico", anche aggiornando un'installazione fatta
+; quando si chiamava ferrocord (…\Programs\ferrocord): i programmi vecchi
+; si tolgono da lì a fine installazione (vedi CleanOldFolder). Impostazioni
+; e dati non stanno qui (%APPDATA%\rico, %LOCALAPPDATA%\rico).
+UsePreviousAppDir=no
+DefaultGroupName={#LinkName}
 ; Il gruppo nel menu Start prende il nome nuovo (quello vecchio si toglie
 ; in [InstallDelete]).
 UsePreviousGroup=no
@@ -59,10 +79,10 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Rico"; Filename: "{app}\rico.exe"
+Name: "{group}\{#LinkName}"; Filename: "{app}\rico.exe"
 Name: "{group}\Rico (terminale)"; Filename: "{app}\rico-tui.exe"
 Name: "{group}\{cm:UninstallProgram,Rico}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Rico"; Filename: "{app}\rico.exe"; Tasks: desktopicon
+Name: "{autodesktop}\{#LinkName}"; Filename: "{app}\rico.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\rico.exe"; Description: "{cm:LaunchProgram,Rico}"; Flags: nowait postinstall skipifsilent
@@ -72,7 +92,12 @@ Filename: "{app}\rico.exe"; Parameters: "--updated"; Flags: nowait; Check: IsUpd
 
 [Code]
 const
-  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E4F8C-3B1D-4E7A-9C2F-8A5D1E3B7C40}_is1';
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#AppGuid}}_is1';
+  OldName = '{#OldDirName}';
+
+var
+  // Where Rico was installed before this run (from the uninstall key).
+  PreviousFolder: String;
 
 // Started by Rico's updater (/UPDATE=1).
 function IsUpdate: Boolean;
@@ -168,10 +193,77 @@ var
   Code: Integer;
 begin
   Result := True;
+  if Installed(Version, Folder) then
+    PreviousFolder := Folder;
   if IsUpdate and Installed(Version, Folder) then
     if CompareVersions('{#AppVersion}', Version) <= 0 then begin
       Result := False;
       if Folder <> '' then
         Exec(AddBackslash(Folder) + 'rico.exe', '', '', SW_SHOW, ewNoWait, Code);
     end;
+end;
+
+// The program files an installation of Rico (or ferrocord) leaves in its
+// folder; nothing else is deleted.
+procedure DeleteProgramFiles(Dir: String);
+begin
+  DeleteFile(Dir + '\rico.exe');
+  DeleteFile(Dir + '\rico-tui.exe');
+  DeleteFile(Dir + '\ferrocord.exe');
+  DeleteFile(Dir + '\ferrocord-tui.exe');
+  DeleteFile(Dir + '\README.md');
+  DeleteFile(Dir + '\LICENSE.txt');
+  DeleteFile(Dir + '\unins000.exe');
+  DeleteFile(Dir + '\unins000.dat');
+  DeleteFile(Dir + '\unins000.msg');
+end;
+
+// The folder of the versions called ferrocord, now that Rico is in its own:
+// its program files go, then the folder if it is empty. Only a folder
+// named "ferrocord", never the one just installed; a file in use (an old
+// Rico still open) or anything else in it keeps the folder, and the next
+// installation tries again.
+procedure CleanOldFolder(Dir: String);
+begin
+  Dir := RemoveBackslash(Dir);
+  if (Dir = '') or not DirExists(Dir) then
+    exit;
+  if CompareText(ExtractFileName(Dir), OldName) <> 0 then
+    exit;
+  if CompareText(Dir, RemoveBackslash(ExpandConstant('{app}'))) = 0 then
+    exit;
+  DeleteProgramFiles(Dir);
+  if RemoveDir(Dir) then
+    Log('Removed the old folder ' + Dir)
+  else
+    Log('Old folder kept (not empty or in use): ' + Dir);
+end;
+
+// A shortcut the installer does not make (pinned to the taskbar) still
+// opening Rico from the old folder: pointed at the new one.
+procedure RepointShortcut(Link, Exe: String);
+begin
+  if FileExists(Link) then
+    try
+      CreateShellLink(Link, 'Rico', Exe, '', ExtractFileDir(Exe), Exe, 0, SW_SHOWNORMAL);
+    except
+      Log('Shortcut not updated: ' + Link);
+    end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Exe: String;
+begin
+  if CurStep <> ssPostInstall then
+    exit;
+  Exe := ExpandConstant('{app}\rico.exe');
+  // Only when moving out of the old folder (later updates leave them alone).
+  if (CompareText(ExtractFileName(RemoveBackslash(PreviousFolder)), OldName) = 0)
+     or DirExists(ExpandConstant('{autopf}\' + OldName)) then begin
+    RepointShortcut(ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\{#LinkName}.lnk'), Exe);
+    RepointShortcut(ExpandConstant('{userdesktop}\{#LinkName}.lnk'), Exe);
+  end;
+  CleanOldFolder(PreviousFolder);
+  CleanOldFolder(ExpandConstant('{autopf}\' + OldName));
 end;
