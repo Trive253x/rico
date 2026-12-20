@@ -1018,10 +1018,17 @@ fn watching_a_stream_in_the_demo() {
         watch::Status::Ended(_)
     ));
     let _ = gui.view();
-    // Stopping keeps us in the voice channel.
-    let _ = gui.update(Message::StopWatching);
-    assert!(gui.watching.is_empty());
+    // It stays on screen with why it ended, then closes by itself and the
+    // status bar says so; we stay in the voice channel.
+    let _ = gui.update(Message::CloseEndedStreams);
+    assert_eq!(gui.watching.len(), 1, "closed before it could be read");
+    gui.watching.current_mut().unwrap().ended_at = std::time::Instant::now().checked_sub(watch::ENDED_SHOWN);
+    let _ = gui.update(Message::CloseEndedStreams);
+    assert!(gui.watching.is_empty(), "an ended stream stays open");
+    let said = |(s, error): &(String, bool)| (s.contains("full") || s.contains("piena")) && !error;
+    assert!(gui.status.as_ref().is_some_and(said));
     assert!(gui.voice.is_some());
+    let _ = gui.view();
     // Leaving the channel also stops watching.
     let _ = gui.update(Message::OpenStreamPreview(stream::StreamRef {
         guild_id: "100".into(),

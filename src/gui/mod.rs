@@ -671,6 +671,9 @@ pub enum Message {
     WatchMouseMoved,
     /// Timer while the stream's controls show: hides them when idle.
     WatchIdle,
+    /// Timer while an ended stream is on screen: closes it after
+    /// [`watch::ENDED_SHOWN`].
+    CloseEndedStreams,
     /// The stream goes to the mini player, in a corner over the rest.
     MinimizeStream,
     /// The mini player becomes the stream window again.
@@ -1354,6 +1357,7 @@ impl Gui {
             | Message::WatchControls(..)
             | Message::WatchMouseMoved
             | Message::WatchIdle
+            | Message::CloseEndedStreams
             | Message::MinimizeStream
             | Message::ExpandStream
             | Message::ToggleWatchMembers
@@ -1638,9 +1642,7 @@ impl Gui {
             }
             GatewayEvent::StreamDelete(d) => {
                 if let Some(w) = self.watching.by_key_mut(&d.stream_key) {
-                    w.server = None;
-                    w.handle = None;
-                    w.status = watch::Status::Ended(stream_end_reason(d.reason.as_deref()));
+                    w.end(stream_end_reason(d.reason.as_deref()), std::time::Instant::now());
                 }
             }
             GatewayEvent::VoiceServer(u) => {

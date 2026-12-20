@@ -363,11 +363,10 @@ const TILE_BUTTON: f32 = 32.0;
 fn live_tile<'a>(c: Context<'a>, w: &'a WatchUi, size: (f32, f32)) -> Element<'a, Message> {
     let user = w.stream.user_id.clone();
     let name = w.stream.streamer_name(c.store);
-    let video: Element<'a, Message> = match &w.status {
-        super::watch::Status::Ended(reason) => container(text(reason.clone()).size(13).color(pal::muted()))
-            .center(Length::Fill)
-            .into(),
-        _ => VideoView::new(w.frames.clone()).into(),
+    let video = stack![VideoView::new(w.frames.clone())];
+    let video = match super::watch::ended_notice(w, 13) {
+        Some(notice) => video.push(notice),
+        None => video,
     };
     // The same buttons as the window's and the mini player's.
     let sound = super::watch::stream_sound_button(w, Some(c.voice), TILE_BUTTON);

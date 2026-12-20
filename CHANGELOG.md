@@ -31,6 +31,10 @@ brackets are pull requests.
   one of them, and its × stops them all (they all keep playing, their sound
   included). Each stream is its own connection and decoder (hence the
   limit of 4).
+- **A stream that ends closes by itself**, as in Discord: its picture
+  stays for 5 seconds with why it ended ("The stream has ended.", "The
+  stream is full…"), then it goes away (window, mini player or tile) and
+  the status bar says it. Before, it stayed frozen until closed by hand.
 - **Webcams and a call view like Discord's.** Joining a voice channel opens
   its call over the chat: the people as tiles with their webcam (or their
   picture), the streams in the middle; a click on a stream watches it in

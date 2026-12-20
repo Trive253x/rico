@@ -56,6 +56,10 @@ pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// Without moving the mouse for this long, the controls and the cards over
 /// the video go away (they come back with the mouse).
 pub const OVERLAY_IDLE: Duration = Duration::from_millis(2500);
+
+/// How long an ended stream stays on screen with why it ended, before it
+/// closes by itself (as in Discord).
+pub const ENDED_SHOWN: Duration = Duration::from_secs(5);
 /// The mini player: the stream in a small window over the rest of Rico.
 const MINI_WIDTH: f32 = 400.0;
 const MINI_HEIGHT: f32 = 225.0;
@@ -153,6 +157,8 @@ pub struct WatchUi {
     /// The mouse's moves over the video are listened to (see
     /// [`MOVE_RESAMPLE`]).
     pub track_moves: bool,
+    /// When it ended (see [`ENDED_SHOWN`]).
+    pub ended_at: Option<Instant>,
 }
 
 /// Most streams watched at once: each one is a connection and a decoder.
@@ -251,6 +257,22 @@ impl Watching {
         Some(self.list.remove(i))
     }
 
+    /// Some stream has ended and waits to close by itself.
+    pub fn any_ended(&self) -> bool {
+        self.list.iter().any(|w| w.ended_at.is_some())
+    }
+
+    /// The streams that ended long enough ago, taken out.
+    pub fn take_ended(&mut self, now: Instant) -> Vec<WatchUi> {
+        let users: Vec<String> = self
+            .list
+            .iter()
+            .filter(|w| w.ended_before(now))
+            .map(|w| w.stream.user_id.clone())
+            .collect();
+        users.iter().filter_map(|u| self.remove(u)).collect()
+    }
+
     pub fn take_all(&mut self) -> Vec<WatchUi> {
         self.focus = None;
         std::mem::take(&mut self.list)
@@ -298,7 +320,23 @@ impl WatchUi {
             last_move: Some(Instant::now()),
             minimized: false,
             track_moves: false,
+            ended_at: None,
         }
+    }
+
+    /// It ended, for `reason`: no more connection; shown with the reason
+    /// for [`ENDED_SHOWN`], then closed.
+    pub fn end(&mut self, reason: String, now: Instant) {
+        self.status = Status::Ended(reason);
+        self.server = None;
+        self.handle = None;
+        self.ended_at = Some(now);
+    }
+
+    /// Ended long enough ago to close by itself.
+    pub fn ended_before(&self, now: Instant) -> bool {
+        self.ended_at
+            .is_some_and(|t| now.duration_since(t) >= ENDED_SHOWN)
     }
 
     /// The cards and controls over the video are on screen: while the mouse
@@ -431,6 +469,9 @@ pub fn stage<'a>(
     };
 
     let mut stage = stack![video];
+    if let Some(notice) = ended_notice(w, 15) {
+        stage = stage.push(notice);
+    }
     if w.overlays_visible() {
         let controls = mouse_area(controls(w, voice, layout))
             .on_enter(Message::WatchControls(true))
@@ -462,6 +503,23 @@ fn channel_name(w: &WatchUi, store: &Store) -> String {
         .get(&w.stream.channel_id)
         .cloned()
         .unwrap_or_default()
+}
+
+/// Why the stream ended, over its last picture, until it closes by itself
+/// (window, mini player and side-by-side tiles alike).
+pub fn ended_notice<'a>(w: &WatchUi, size: u32) -> Option<Element<'a, Message>> {
+    let Status::Ended(reason) = &w.status else {
+        return None;
+    };
+    let notice = container(
+        text(reason.clone())
+            .size(size)
+            .font(SEMIBOLD)
+            .shaping(Shaping::Advanced),
+    )
+    .padding([8, 14])
+    .style(rounded(overlay_bg(), 10.0));
+    Some(container(notice).center(Length::Fill).into())
 }
 
 /// What the stream is doing, for the cards: the connection steps, then the
@@ -697,16 +755,18 @@ pub fn mini_view<'a>(
         ),
     ]
     .spacing(6);
-    let video = stack![
-        mouse_area(
-            container(VideoView::new(w.frames.clone()))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(fill(iced::Color::BLACK)),
-        )
-        .on_press(Message::ExpandStream),
-        column![row![space::horizontal(), corner]].padding(8),
-    ];
+    let video = stack![mouse_area(
+        container(VideoView::new(w.frames.clone()))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(fill(iced::Color::BLACK)),
+    )
+    .on_press(Message::ExpandStream),];
+    let video = match ended_notice(w, 13) {
+        Some(notice) => video.push(notice),
+        None => video,
+    }
+    .push(column![row![space::horizontal(), corner]].padding(8));
     let mut bar = row![
         live_badge(w, 9),
         text(w.stream.streamer_name(store))

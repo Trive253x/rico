@@ -538,16 +538,19 @@ impl Gui {
             VoiceEvent::Connected { .. } => w.status = watch::Status::Watching,
             VoiceEvent::Reconnecting(_) => w.status = watch::Status::Connecting,
             VoiceEvent::Stats(s) => w.stats = s,
-            VoiceEvent::Closed(None) => {
-                w.status = watch::Status::Ended(
-                    t(
-                        "The stream connection closed.",
-                        "La connessione alla diretta si è chiusa.",
-                    )
-                    .into(),
-                );
+            VoiceEvent::Closed(reason) => {
+                // Already ended by Discord: that reason stays.
+                if w.ended_at.is_none() {
+                    let reason = reason.unwrap_or_else(|| {
+                        t(
+                            "The stream connection closed.",
+                            "La connessione alla diretta si è chiusa.",
+                        )
+                        .into()
+                    });
+                    w.end(reason, std::time::Instant::now());
+                }
             }
-            VoiceEvent::Closed(Some(reason)) => w.status = watch::Status::Ended(reason),
             VoiceEvent::AudioError(e) => self.status = Some((e, true)),
             _ => {}
         }
@@ -1007,6 +1010,21 @@ impl Gui {
                     // or a minute old (nothing is asked otherwise).
                     return self.other_stream_previews();
                 }
+            }
+            Message::CloseEndedStreams => {
+                let ended = self.watching.take_ended(std::time::Instant::now());
+                if ended.is_empty() {
+                    return Task::none();
+                }
+                // Also said in the status bar, seen from the chat.
+                if let Some((w, watch::Status::Ended(reason))) = ended.last().map(|w| (w, &w.status)) {
+                    let name = w.stream.streamer_name(&self.store);
+                    self.status = Some((format!("{name}: {reason}"), false));
+                }
+                for w in ended {
+                    self.close_watch(w);
+                }
+                return self.other_stream_previews();
             }
             Message::WatchIdle => {
                 if let Some(w) = self.watching.current_mut() {
