@@ -340,7 +340,8 @@ In the GUI:
   makes the stream a **mini player** in the bottom-right corner, over the
   rest of Rico: you can chat and change channel while watching. A click on
   the mini player makes it big again, × stops watching (every stream you
-  watch; you stay in the channel). When several people stream in the channel, their previews are
+  watch; you stay in the channel). A stream that ends shows why for 5
+  seconds, then closes by itself. When several people stream in the channel, their previews are
   on the right of the video: a click switches to that stream;
 - joining a voice channel (or clicking it, or the **grid button** in the
   call panel, while you are in it) opens its **call** over the chat, like on

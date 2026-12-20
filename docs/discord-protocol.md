@@ -305,7 +305,8 @@ microphone off), then (`gui/watch.rs`):
 2. `STREAM_CREATE` `{stream_key, rtc_server_id, …}` and
    `STREAM_SERVER_UPDATE` `{stream_key, endpoint, token}` (a new one restarts
    the connection); `STREAM_DELETE` `{stream_key, reason}` ends it
-   (`stream_full`, `unauthorized`, or the stream stopped);
+   (`stream_full`, `unauthorized`, or the stream stopped). Rico shows the
+   reason over the last picture for 5 s, then closes that stream;
 3. a **second voice connection**, the same protocol as voice above, with
    these differences:
    - Identify: `server_id` is the `rtc_server_id`, plus `video: true` and

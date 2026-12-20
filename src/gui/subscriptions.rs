@@ -76,6 +76,12 @@ impl Gui {
         {
             subs.push(iced::time::every(std::time::Duration::from_millis(500)).map(|_| Message::WatchIdle));
         }
+        // An ended stream closes by itself: a timer only while one is there.
+        if self.watching.any_ended() {
+            subs.push(
+                iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::CloseEndedStreams),
+            );
+        }
         if self.folder_editor.is_some() {
             subs.push(event::listen_with(|event, _status, _window| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
