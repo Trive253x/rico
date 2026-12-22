@@ -7,7 +7,17 @@ next pull requests add their entries to the same "unreleased" section, which
 gets its date from the first pull request of the following cycle. Numbers in
 brackets are pull requests.
 
-## 0.21.0 — unreleased
+## 0.21.1 — unreleased
+
+- Dependencies updated, the part of Dependabot's pull request #124 that
+  needs no change to the code (all 27 updates together do not build):
+  `base64` 0.22 → 0.23, `qrcode` 0.14 → 0.15 (QR login), `rfd` 0.15 → 0.16
+  (the attach button's file dialog), `davey` 0.2.0 → 0.2.1 (DAVE), and the
+  fixes of `anyhow`, `bytes`, `chrono`, `serde`, `tokio` and `tracing`.
+  Nothing changes for the user. What waits, and why, is in docs/todo.md
+  (4.5).
+
+## 0.21.0 — 2026-12-21
 
 - **Rico installs in its own folder**: `%LOCALAPPDATA%\Programs\Rico`
   instead of the `…\Programs\ferrocord` left from the old name. Updating an
