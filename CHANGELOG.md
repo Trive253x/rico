@@ -14,8 +14,10 @@ brackets are pull requests.
   `base64` 0.22 → 0.23, `qrcode` 0.14 → 0.15 (QR login), `rfd` 0.15 → 0.16
   (the attach button's file dialog), `davey` 0.2.0 → 0.2.1 (DAVE), and the
   fixes of `anyhow`, `bytes`, `chrono`, `serde`, `tokio` and `tracing`.
-  Nothing changes for the user. What waits, and why, is in docs/todo.md
-  (4.5).
+  Nothing changes in use. What waits, and why, is in docs/todo.md (4.5).
+- **Encryption keys of calls cleaned up better**: the new `davey` wipes
+  DAVE's keys from memory when they are replaced or the call ends, and
+  encrypts whole the H.264 slices it cannot read fully.
 
 ## 0.21.0 — 2026-12-21
 
