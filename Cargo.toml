@@ -122,7 +122,7 @@ sonora = "0.3"
 nnnoiseless = { version = "0.5.2", default-features = false }
 # Pinned exactly: tract changes its API between minor versions; the DPDFNet
 # code is reviewed (and the real-model test run) at each update.
-tract-onnx = "=0.23.10"
+tract-onnx = "=0.23.11"
 realfft = "3.5"
 # Updates: the version rules and the signature of the release manifest.
 # Both already in Cargo.lock (semver through the build tools, ed25519-dalek

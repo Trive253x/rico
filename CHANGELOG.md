@@ -12,8 +12,9 @@ brackets are pull requests.
 - Dependencies updated, the part of Dependabot's pull request #124 that
   needs no change to the code (all 27 updates together do not build):
   `base64` 0.22 → 0.23, `qrcode` 0.14 → 0.15 (QR login), `rfd` 0.15 → 0.16
-  (the attach button's file dialog), `davey` 0.2.0 → 0.2.1 (DAVE), and the
-  fixes of `anyhow`, `bytes`, `chrono`, `serde`, `tokio` and `tracing`.
+  (the attach button's file dialog), `davey` 0.2.0 → 0.2.1 (DAVE),
+  `tract-onnx` 0.23.10 → 0.23.11 (DPDFNet: same result and speed with the
+  real model), and the fixes of `anyhow`, `bytes`, `chrono`, `serde`, `tokio` and `tracing`.
   Nothing changes in use. What waits, and why, is in docs/todo.md (4.5).
 - **Encryption keys of calls cleaned up better**: the new `davey` wipes
   DAVE's keys from memory when they are replaced or the call ends, and
