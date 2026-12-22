@@ -12,8 +12,8 @@ Settings › Voice & video › Voice processing › Noise suppression:
 |---|---|---|---|---|
 | **Off** | nothing | none | none | — |
 | **Standard** (default) | steady noise: fan, hiss, air conditioning | almost no CPU | none | the program (`sonora`, WebRTC's audio processing) |
-| **RNNoise** | also keyboard and sudden noise | about 0.6 % of a core | none | the program (`nnnoiseless`) |
-| **DPDFNet** (its 16 kHz model) | the strongest; no sound above 8 kHz in the cleaned voice | about 9 % of a core (owner's PC) | 12 ms | downloaded once when chosen (8.7 MB) |
+| **RNNoise** | also keyboard and sudden noise | about 0.6 % of a core | 10 ms | the program (`nnnoiseless`) |
+| **DPDFNet** (its 16 kHz model) | the strongest; no sound above 8 kHz in the cleaned voice | about 9 % of a core (owner's PC) | about 52 ms | downloaded once when chosen (8.7 MB) |
 
 - **Standard is the default**: nothing changes for who updates until they
   choose something else.
@@ -82,8 +82,8 @@ Settings › Voice & video › Voice processing › Noise suppression:
   off.
 - **`unsafe`**: one block, reinterpreting `&[u8]` weights as `&[i8]`. It is
   sound.
-- **Cost**: about +1.2 MB to the program, about 0.6 % of one core, no extra
-  delay.
+- **Cost**: about +1.2 MB to the program, about 0.6 % of one core. The
+  cleaned voice comes 10 ms late (measured 2026-12-22).
 - **Samples**: it expects them in the `i16` range as `f32`, so Rico scales
   by 32767 in and out.
 - **Maintenance**: since 2020, more than a million downloads, last release
@@ -91,8 +91,8 @@ Settings › Voice & video › Voice processing › Noise suppression:
 
 ## DPDFNet
 
-DPDFNet (Ceva, arXiv 2512.16420) is DeepFilterNet2 with dual-path blocks in
-the encoder, trained with a loss against over-attenuation. On the authors'
+DPDFNet (Ceva, arXiv 2512.16420) is a family of models: DeepFilterNet2 with
+0, 2, 4 or 8 dual-path blocks in the encoder, trained with a loss against over-attenuation. On the authors'
 own multilingual low-SNR set it scores above DeepFilterNet2 and 3 on almost
 every metric; there is no independent comparison yet.
 
@@ -106,6 +106,10 @@ From Hugging Face `Ceva-IP/DPDFNet` at revision
 |---|---|---|---|---|---|
 | DPDFNet 16 kHz | `baseline.onnx` | 8,722,707 bytes | `371d26182aff0e1e0d31354e24c81f79cd57458f5a7dd003fc10a7ebf64255e0` | 2.31 M | 0.36 GMACs/s |
 | *removed in 0.20.0:* DPDFNet 48 kHz | `dpdfnet2_48khz_hr` | 10,493,337 bytes | `7f0575a5…` | 2.58 M | 2.42 GMACs/s |
+
+Rico uses the family's `baseline`: **no dual-path blocks**, so in practice
+DeepFilterNet2 with Ceva's training. The versions with the blocks were
+compared on 2026-12-22 (below): a little better, at more than twice the CPU.
 
 ### Download
 
@@ -126,7 +130,9 @@ From Hugging Face `Ceva-IP/DPDFNet` at revision
 - **STFT**: Rico does the causal STFT around the graph as upstream's
   `StreamEnhancer`: a Vorbis window of 320 samples (at 16 kHz), hop 160, overlap-add.
   The initial state comes from the model's metadata. The STFT adds 10 ms of
-  delay.
+  delay, and the graph itself looks 40 ms ahead: the cleaned voice comes out
+  50 ms late (measured 2026-12-22 on clean speech, 12 files, the same for
+  the 2 and 8 block models).
 - **Output**: the model's own output is used unchanged, as upstream (owner's
   choice: no attenuation limit added).
 - **48 kHz around it**: Rico stays at 48 kHz.
@@ -151,8 +157,68 @@ From Hugging Face `Ceva-IP/DPDFNet` at revision
 The 16 kHz model needs 7× fewer MACs but saved only about 45 %: with a small
 model tract's fixed cost per operation weighs more.
 
-**Not measured yet**: the quality on a real voice for every choice, and the
-switch to RNNoise on the owner's PC under load.
+**Not measured yet**: the quality through the whole chain (microphone, echo
+canceller, gain) and on the owner's own voice, and the switch to RNNoise on
+the owner's PC under load.
+
+## Compared with other models (2026-12-22)
+
+Is there something better than DPDFNet 16 kHz that Rico could run? **No
+reason to change was found.**
+
+### Italian voices
+
+20 mixes for each kind of noise. Voices: FLEURS, Italian, 16 kHz. Noises:
+ESC-50; music: MUSAN; background people: other FLEURS voices. Level of the
+noise below the voice: 5 dB (sudden noises 0 dB, one person 10 dB). In each
+cell PESQ wide band (higher is better) and by how much the noise goes down
+while nobody speaks (median):
+
+| Noise | None | RNNoise | DPDFNet 16 kHz | FastEnhancer Small |
+|---|---|---|---|---|
+| Keyboard, mouse | 1.59 | 1.97, 27 dB | **2.84, 66 dB** | 2.84, 45 dB |
+| Sudden (dog, door, can, glass) | 1.88 | 2.12, 5 dB | **3.05, 71 dB** | 2.83, 60 dB |
+| Steady (engine, rain, vacuum…) | 1.18 | 1.58, 38 dB | **2.26, 67 dB** | 1.95, 63 dB |
+| Music | 1.28 | 1.45, 10 dB | **2.35, 64 dB** | 2.00, 43 dB |
+| Five people talking | 1.28 | 1.36, 0 dB | **1.51, 8 dB** | 1.36, 6 dB |
+| One person talking | 1.52 | 1.51, 0 dB | **1.64, 0 dB** | 1.49, 0 dB |
+
+- **No choice removes one person talking nearby**, and several only a
+  little. With them DPDFNet also cuts parts of the speaker's own voice (more
+  than 12 dB down in 11 % and 8 % of the voiced moments).
+- Standard (WebRTC) was not part of the test.
+
+### CPU
+
+`tract-onnx` 0.23.11, release build, one core of the cloud container:
+
+| Model | Share of a core | Delay |
+|---|---|---|
+| DPDFNet 16 kHz `baseline` (Rico's) | 9 % | 50 ms |
+| `dpdfnet2`, `dpdfnet4`, `dpdfnet8` (16 kHz) | 21, 31, 53 % | 50 ms |
+| `dpdfnet2_48khz_hr` | 28 % | 50 ms |
+| FastEnhancer Tiny, Base, Small (48 kHz students) | 7, 14, 17 % | about 21 ms |
+| FastEnhancer Medium students | 54–55 % | about 21 ms |
+| UL-UNAS (16 kHz) | 12 % | not compared |
+
+### The other models
+
+- **FastEnhancer students** (Hugging Face `melser/fastenhancer-students-onnx`,
+  MIT, 48 kHz, 0.87 MB for Small): ahead of DPDFNet on VoiceBank-DEMAND
+  voices, in English (PESQ 2.94 against 2.73 with its own noises), behind it
+  on the Italian ones, which is why the first result was not trusted: that
+  set is widely used for training. Less delay, but twice the CPU, a small
+  independent project that calls them research models, and no training data
+  found.
+- **DPDFNet with 2, 4, 8 blocks at 16 kHz**: PESQ at most 0.11 above `baseline` on the
+  VoiceBank-DEMAND mixes, for 2 to 6 times the CPU.
+- **UL-UNAS**: leaves more noise.
+- **Voice Isolator** (Inworld, Apache-2.0): 58 million parameters and 233 MB
+  in its real-time version, too heavy; not run.
+
+Limits of the test: recorded voices at 16 kHz, noise added by a program, no
+microphone, echo canceller or gain; the STFT around DPDFNet redone in Python
+as in `dpdfnet.rs`. PESQ is a formula, not a listener.
 
 ## History and decisions
 
@@ -193,3 +259,6 @@ switch to RNNoise on the owner's PC under load.
   model, keep only the 16 kHz one, switch to RNNoise by itself when the
   clean-up stays too slow, tell the user with a notice, and add a switch to
   keep DPDFNet anyway.
+- **2026-12-22**: other models compared (above); DPDFNet 16 kHz stays. The
+  delay written here until then (12 ms) counted only the STFT and the
+  filters, not the 40 ms the model looks ahead.

@@ -52,7 +52,7 @@ pub enum Noise {
     Standard,
     /// `RNNoise`: also keyboard and sudden noise, light.
     RnNoise,
-    /// `DPDFNet` (`DeepFilterNet2` with dual-path blocks), its 16 kHz model:
+    /// `DPDFNet` (built on `DeepFilterNet2`), its 16 kHz model:
     /// the strongest, no sound above 8 kHz in the cleaned voice; downloaded
     /// once when chosen. Saved as `dpdf_net_light`, its name when the 48 kHz
     /// model (`dpdf_net`, removed in 0.20.0) was there too.
