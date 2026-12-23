@@ -39,6 +39,7 @@ mod settings;
 mod stream;
 mod style;
 mod subscriptions;
+mod threads;
 mod updates;
 mod voice;
 mod watch;
@@ -482,6 +483,24 @@ pub enum Message {
         request: u64,
         result: Result<Box<crate::discord::models::PinsPage>, String>,
     },
+    /// The panel with the threads of the channel.
+    ToggleThreads,
+    CloseThreads,
+    /// The archived threads: asked, then the older ones.
+    MoreThreads,
+    ThreadsLoaded {
+        request: u64,
+        result: Result<Box<crate::discord::models::ThreadList>, String>,
+    },
+    /// Opens a thread, or goes back to its channel.
+    OpenThread(String),
+    /// Join (`true`) or leave a thread.
+    SetThreadJoined(String, bool),
+    ThreadJoined {
+        id: String,
+        join: bool,
+        result: Result<(), String>,
+    },
     /// The panel to search the messages.
     ToggleSearch,
     CloseSearch,
@@ -827,6 +846,8 @@ pub struct Gui {
     pins: pins::Pins,
     /// Search in the messages.
     search: search::Search,
+    /// The panel with the threads.
+    threads: threads::Threads,
     /// Search in the compact member list (only the loaded members).
     member_filter: String,
     /// Offline people unfolded in the member list by activity.
@@ -953,6 +974,7 @@ impl Gui {
             role_view: None,
             pins: pins::Pins::default(),
             search: search::Search::default(),
+            threads: threads::Threads::default(),
             member_filter: String::new(),
             offline_open: false,
             stream_view: None,
@@ -1193,6 +1215,7 @@ impl Gui {
             || self.role_view.is_some()
             || self.pins_shown().is_some()
             || self.search_shown()
+            || self.threads_shown()
             || self.stream_view.is_some()
             || self.viewer.is_some()
     }
@@ -1321,6 +1344,13 @@ impl Gui {
             | Message::HoverEnd(..)
             | Message::NotificationClicked(..)
             | Message::AckDue(..)) => return self.handle_messages(m),
+            m @ (Message::ToggleThreads
+            | Message::CloseThreads
+            | Message::MoreThreads
+            | Message::ThreadsLoaded { .. }
+            | Message::OpenThread(..)
+            | Message::SetThreadJoined(..)
+            | Message::ThreadJoined { .. }) => return self.handle_threads(m),
             m @ (Message::ToggleSearch
             | Message::CloseSearch
             | Message::SearchInput(..)
@@ -1643,6 +1673,19 @@ impl Gui {
                 self.store.delete_channel(&c);
                 return self.after_permission_change();
             }
+            GatewayEvent::ThreadUpdate(c) => {
+                if let Some(g) = c.guild_id.clone() {
+                    self.store.upsert_thread(*c, &g);
+                }
+            }
+            GatewayEvent::ThreadList(l) => self.store.sync_threads(*l),
+            GatewayEvent::ThreadMembers(u) => {
+                // Out of a private thread: we can no longer see it.
+                if self.store.thread_members(&u) {
+                    return self.after_permission_change();
+                }
+            }
+            GatewayEvent::ThreadJoined(id) => self.store.set_joined(&id, true),
             GatewayEvent::RoleUpdate(r) => {
                 let r = *r;
                 self.store.upsert_role(&r.guild_id, r.role);
@@ -1824,10 +1867,16 @@ impl Gui {
         let Some(guild) = self.store.channel_guild.get(&channel).cloned() else {
             return Task::none();
         };
-        if !self.settings.member_list {
+        // The member list of a thread is its channel's. With the list hidden
+        // only the server's active threads are asked.
+        let channel = self.store.parent_channel(&channel).to_string();
+        let pages = if self.settings.member_list {
+            pages.clamp(1, crate::discord::member_list::MAX_PAGES)
+        } else if self.demo {
             return Task::none();
-        }
-        let pages = pages.clamp(1, crate::discord::member_list::MAX_PAGES);
+        } else {
+            0
+        };
         let want = (guild.clone(), channel.clone(), pages);
         if self.member_list_sub.as_ref() == Some(&want) {
             return Task::none();
@@ -1852,6 +1901,7 @@ impl Gui {
         self.friends.confirm_remove = None;
         self.pins.open = false;
         self.search.open = false;
+        self.threads.open = false;
         self.hovered = None;
         self.jump = None;
         self.highlight = None;
@@ -1864,6 +1914,7 @@ impl Gui {
         self.friends.open = false;
         self.pins.open = false;
         self.search.open = false;
+        self.threads.open = false;
         self.hovered = None;
         self.jump = None;
         self.highlight = None;
@@ -1954,6 +2005,9 @@ impl Gui {
                     .on_press(Message::ClosePicker),
                 panel
             ]);
+        }
+        if self.screen == Screen::Main && self.threads_shown() {
+            layers = layers.push(self.threads_view());
         }
         if self.screen == Screen::Main && self.search_shown() {
             layers = layers.push(search::view(&self.search, &self.store, &self.small_images));

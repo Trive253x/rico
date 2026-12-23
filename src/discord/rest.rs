@@ -12,8 +12,8 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 
 use super::models::{
-    Channel, Emoji, GifResult, GuildNotifySettings, Message, PinsPage, SearchPage, User, UserProfile,
-    MAX_PINS_PAGE, MAX_SEARCH_PAGE, SEARCH_NOT_READY,
+    Channel, Emoji, GifResult, GuildNotifySettings, Message, PinsPage, SearchPage, ThreadList, User,
+    UserProfile, MAX_PINS_PAGE, MAX_SEARCH_PAGE, SEARCH_NOT_READY,
 };
 use super::USER_AGENT;
 
@@ -400,6 +400,23 @@ impl Rest {
     pub async fn pins(&self, channel_id: &str, before: Option<&str>) -> Result<PinsPage> {
         self.call(Method::GET, &pins_path(channel_id, before)?, None)
             .await
+    }
+
+    /// Archived public threads of a channel, the latest archived first, or
+    /// those archived before `before`. Asked only with a click.
+    pub async fn archived_threads(&self, channel_id: &str, before: Option<&str>) -> Result<ThreadList> {
+        self.call(Method::GET, &archived_path(channel_id, before)?, None)
+            .await
+    }
+
+    /// Joins or leaves a thread, only with a click.
+    pub async fn join_thread(&self, thread_id: &str, join: bool) -> Result<()> {
+        if !crate::media::valid_id(thread_id) {
+            bail!("invalid id");
+        }
+        let method = if join { Method::PUT } else { Method::DELETE };
+        let path = format!("/channels/{thread_id}/thread-members/@me");
+        self.call::<Value>(method, &path, None).await.map(|_| ())
     }
 
     /// Searches the messages of a server, a channel or a conversation, the
@@ -838,6 +855,8 @@ fn reaction_path(e: &Emoji) -> Option<String> {
 /// Encodes text for a query string (RFC 3986: only unreserved characters stay as they are).
 /// Longest text to search for (Discord's own limit).
 pub const MAX_SEARCH_CHARS: usize = 1024;
+/// Archived threads asked at a time.
+const ARCHIVED_PAGE: usize = 25;
 const SEARCH_TRIES: usize = 4;
 
 /// What a message must have.
@@ -908,10 +927,19 @@ impl SearchQuery {
 }
 
 fn pins_path(channel_id: &str, before: Option<&str>) -> Result<String> {
+    dated_path(channel_id, "messages/pins", MAX_PINS_PAGE, before)
+}
+
+fn archived_path(channel_id: &str, before: Option<&str>) -> Result<String> {
+    dated_path(channel_id, "threads/archived/public", ARCHIVED_PAGE, before)
+}
+
+/// A list of a channel in pages, each starting before a date.
+fn dated_path(channel_id: &str, what: &str, limit: usize, before: Option<&str>) -> Result<String> {
     if !crate::media::valid_id(channel_id) {
         bail!("invalid id");
     }
-    let mut path = format!("/channels/{channel_id}/messages/pins?limit={MAX_PINS_PAGE}");
+    let mut path = format!("/channels/{channel_id}/{what}?limit={limit}");
     if let Some(before) = before {
         chrono::DateTime::parse_from_rfc3339(before).context("invalid date")?;
         path.push_str("&before=");
@@ -994,6 +1022,11 @@ mod tests {
             pins_path("12", Some("2026-12-01T10:00:00.5+00:00")).unwrap(),
             "/channels/12/messages/pins?limit=50&before=2026-12-01T10%3A00%3A00.5%2B00%3A00"
         );
+        assert_eq!(
+            archived_path("12", None).unwrap(),
+            "/channels/12/threads/archived/public?limit=25"
+        );
+        assert!(archived_path("12", Some("now")).is_err());
         // Values from outside never change the address.
         assert!(pins_path("12/../3", None).is_err());
         assert!(pins_path("12", Some("x&limit=1")).is_err());

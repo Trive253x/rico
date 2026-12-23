@@ -2421,3 +2421,56 @@ fn search_results_are_checked() {
     let _ = gui.update(Message::ToggleSearch);
     assert!(!gui.search_shown());
 }
+
+#[test]
+fn threads_in_the_demo() {
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let _ = gui.update(Message::ToggleThreads);
+    assert!(gui.threads_shown() && gui.popup_open());
+    let _ = gui.view();
+    // The archived ones only on request.
+    assert!(gui.store.thread("59001").is_none());
+    let _ = gui.update(Message::MoreThreads);
+    assert!(gui.store.thread("59001").is_some());
+    let _ = gui.view();
+
+    // A thread we are not in: open, join, leave, write.
+    let _ = gui.update(Message::OpenThread("60003".into()));
+    assert!(!gui.threads_shown());
+    assert_eq!(gui.store.current.as_deref(), Some("60003"));
+    let _ = gui.view();
+    let _ = gui.update(Message::SetThreadJoined("60003".into(), true));
+    assert!(gui.store.thread("60003").unwrap().joined);
+    let _ = gui.update(Message::SetThreadJoined("60003".into(), false));
+    assert!(!gui.store.thread("60003").unwrap().joined);
+    let _ = gui.update(Message::ComposerChanged("Thanks".into()));
+    let _ = gui.update(Message::Send);
+    assert_eq!(gui.store.messages["60003"].last().unwrap().content, "Thanks");
+    assert!(gui.store.messages["1001"].iter().all(|m| m.content != "Thanks"));
+    // The list is the parent channel's, also from inside.
+    let _ = gui.update(Message::ToggleThreads);
+    assert!(gui.threads_shown());
+    let _ = gui.view();
+
+    // Archived and locked: only reading, nothing to join.
+    let _ = gui.update(Message::OpenThread("59001".into()));
+    assert!(!gui.store.can_send("59001"));
+    let _ = gui.update(Message::SetThreadJoined("59001".into(), true));
+    assert!(!gui.store.thread("59001").unwrap().joined);
+    let _ = gui.view();
+    // Back to the channel.
+    let _ = gui.update(Message::OpenThread("1001".into()));
+    assert_eq!(gui.store.current.as_deref(), Some("1001"));
+
+    // An answer to an older request is ignored.
+    let _ = gui.update(Message::ToggleThreads);
+    let _ = gui.update(Message::ThreadsLoaded {
+        request: 0,
+        result: Err("late".into()),
+    });
+    let _ = gui.view();
+    // Direct messages have none; a hidden channel's cannot be opened.
+    let _ = gui.update(Message::OpenThread("1005".into()));
+    assert_eq!(gui.store.current.as_deref(), Some("1001"));
+}

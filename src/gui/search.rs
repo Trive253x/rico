@@ -109,6 +109,7 @@ impl Gui {
                 self.search.channel_id = c;
                 self.search.open = true;
                 self.pins.open = false;
+                self.threads.open = false;
                 return Task::batch([
                     iced::widget::operation::focus(input_id()),
                     self.request_small_images(),
@@ -220,10 +221,20 @@ impl Gui {
         if self.search.next.is_none() {
             self.search.total = page.total_results;
         }
+        // The threads of some results may not be known yet.
+        if let Some(g) = &asked.guild_id {
+            self.store.add_threads(
+                g,
+                crate::discord::models::ThreadList {
+                    threads: page.threads.clone(),
+                    members: page.members.clone(),
+                    ..Default::default()
+                },
+            );
+        }
         let time = self.settings.time_format();
         for m in &page.messages {
-            // Only channels of the place searched that we can read: an
-            // unknown one (a thread, today) is not shown.
+            // Only channels of the place searched that we can read.
             let here = if asked.only_channel {
                 m.channel_id == asked.channel_id
             } else {

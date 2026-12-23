@@ -16,6 +16,9 @@ pub mod kind {
     pub const GROUP_DM: u8 = 3;
     pub const CATEGORY: u8 = 4;
     pub const ANNOUNCEMENT: u8 = 5;
+    pub const ANNOUNCEMENT_THREAD: u8 = 10;
+    pub const PUBLIC_THREAD: u8 = 11;
+    pub const PRIVATE_THREAD: u8 = 12;
     pub const STAGE: u8 = 13;
 }
 
@@ -81,6 +84,89 @@ pub struct Channel {
     /// skipped, it does not throw away the channel.
     #[serde(default, deserialize_with = "de_overwrites")]
     pub permission_overwrites: Vec<Overwrite>,
+    /// Only threads: archived, locked.
+    #[serde(default)]
+    pub thread_metadata: Option<ThreadMetadata>,
+    /// Only threads: we are in it (`member` is there).
+    #[serde(rename = "member", default, deserialize_with = "present")]
+    pub joined: bool,
+    #[serde(default)]
+    pub message_count: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ThreadMetadata {
+    #[serde(default)]
+    pub archived: bool,
+    /// Only moderators can write. Not said: taken as locked.
+    #[serde(default = "yes")]
+    pub locked: bool,
+    #[serde(default)]
+    pub archive_timestamp: Option<String>,
+}
+
+/// Someone in a thread: `id` is the thread's.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ThreadMember {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub user_id: Option<String>,
+}
+
+/// Threads with our memberships: `THREAD_LIST_SYNC`, a list of archived
+/// ones, or those of the search results.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ThreadList {
+    #[serde(default)]
+    pub guild_id: Option<String>,
+    /// The channels a sync is about (`None`: the whole server).
+    #[serde(default)]
+    pub channel_ids: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub threads: Vec<Channel>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub members: Vec<ThreadMember>,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
+/// `THREAD_MEMBERS_UPDATE`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ThreadMembersUpdate {
+    pub id: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub added_members: Vec<ThreadMember>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub removed_member_ids: Vec<String>,
+}
+
+/// Most items read from a list of threads (Discord allows 1000 active ones
+/// in a server).
+const MAX_THREADS: usize = 1000;
+
+/// A list where an unreadable item is skipped.
+fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
+    d: D,
+) -> Result<Vec<T>, D::Error> {
+    let raw: Option<Vec<serde_json::Value>> = Option::deserialize(d)?;
+    Ok(raw
+        .unwrap_or_default()
+        .into_iter()
+        .take(MAX_THREADS)
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
+/// The field is there and is not `null`.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(Option::<serde::de::IgnoredAny>::deserialize(d)?.is_some())
+}
+
+/// A thread, or nothing if it cannot be read (the message stays).
+fn thread_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Box<Channel>>, D::Error> {
+    let raw: Option<serde_json::Value> = Option::deserialize(d)?;
+    Ok(raw.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 fn de_overwrites<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Overwrite>, D::Error> {
@@ -98,6 +184,17 @@ impl Channel {
             self.kind,
             kind::GUILD_TEXT | kind::DM | kind::GROUP_DM | kind::ANNOUNCEMENT
         )
+    }
+
+    pub fn is_thread(&self) -> bool {
+        matches!(
+            self.kind,
+            kind::ANNOUNCEMENT_THREAD | kind::PUBLIC_THREAD | kind::PRIVATE_THREAD
+        )
+    }
+
+    pub fn archived(&self) -> bool {
+        self.thread_metadata.as_ref().is_some_and(|m| m.archived)
     }
 
     pub fn is_voice(&self) -> bool {
@@ -204,6 +301,10 @@ pub struct Guild {
     pub properties: Option<GuildProperties>,
     #[serde(default)]
     pub channels: Vec<Channel>,
+    /// The active ones (from the READY, those we joined) and the archived
+    /// ones seen. Changed only through `store/threads.rs`.
+    #[serde(default, deserialize_with = "lenient")]
+    pub threads: Vec<Channel>,
     #[serde(default)]
     pub emojis: Vec<GuildEmoji>,
     /// Who is in the voice channels right now.
@@ -419,6 +520,17 @@ pub struct MessagePreview {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct MessageReference {
+    #[serde(default)]
+    pub channel_id: Option<String>,
+}
+
+/// A thread was created: its name, in the parent channel.
+pub const THREAD_CREATED: u8 = 18;
+/// First message of a thread started from another message.
+pub const THREAD_STARTER: u8 = 21;
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct Message {
     pub id: String,
     pub channel_id: String,
@@ -444,6 +556,12 @@ pub struct Message {
     pub reactions: Vec<Reaction>,
     #[serde(default)]
     pub referenced_message: Option<Box<MessagePreview>>,
+    /// The thread started from this message. The store takes note of it.
+    #[serde(default, deserialize_with = "thread_or_none")]
+    pub thread: Option<Box<Channel>>,
+    /// Where a system message points (type 18: the new thread).
+    #[serde(default)]
+    pub message_reference: Option<MessageReference>,
     /// Link previews generated by Discord (Tenor/Giphy GIFs, images…) and
     /// bots' cards. At most [`MAX_EMBEDS`].
     #[serde(default, deserialize_with = "bounded_embeds")]
@@ -495,6 +613,11 @@ pub struct SearchPage {
     pub messages: Vec<Message>,
     #[serde(default)]
     pub total_results: u64,
+    /// The threads some results are in, and those we joined.
+    #[serde(default, deserialize_with = "lenient")]
+    pub threads: Vec<Channel>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub members: Vec<ThreadMember>,
     /// Instead of the results: the place is still being indexed
     /// ([`SEARCH_NOT_READY`]).
     #[serde(default)]

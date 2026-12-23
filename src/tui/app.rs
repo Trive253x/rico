@@ -838,8 +838,8 @@ impl App {
         }
         if !self.store.can_send(&channel_id) {
             self.set_error(tr(
-                "You do not have permission to send messages in this channel.",
-                "Non hai il permesso di inviare messaggi in questo canale.",
+                "You do not have permission to send messages here.",
+                "Non hai il permesso di inviare messaggi qui.",
             ));
             return;
         }
@@ -926,6 +926,28 @@ impl App {
             GatewayEvent::ChannelDelete(c) => {
                 let sel = self.selection();
                 self.store.delete_channel(&c);
+                self.restore_selection(sel);
+            }
+            GatewayEvent::ThreadUpdate(c) => {
+                if let Some(g) = c.guild_id.clone() {
+                    let sel = self.selection();
+                    self.store.upsert_thread(*c, &g);
+                    self.restore_selection(sel);
+                }
+            }
+            GatewayEvent::ThreadList(l) => {
+                let sel = self.selection();
+                self.store.sync_threads(*l);
+                self.restore_selection(sel);
+            }
+            GatewayEvent::ThreadMembers(u) => {
+                let sel = self.selection();
+                self.store.thread_members(&u);
+                self.restore_selection(sel);
+            }
+            GatewayEvent::ThreadJoined(id) => {
+                let sel = self.selection();
+                self.store.set_joined(&id, true);
                 self.restore_selection(sel);
             }
             GatewayEvent::RoleUpdate(r) => {

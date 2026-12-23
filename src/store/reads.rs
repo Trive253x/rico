@@ -82,7 +82,7 @@ impl Store {
         let channels = self
             .guilds
             .iter()
-            .flat_map(|g| g.channels.iter())
+            .flat_map(|g| g.channels.iter().chain(g.threads.iter().filter(|t| t.joined)))
             .chain(self.dms.iter());
         for c in channels {
             let Some(last) = c.last_message_id.as_deref() else {
@@ -173,6 +173,8 @@ impl Store {
 
     /// The channel is muted (now), or its server is.
     pub fn is_muted(&self, channel_id: &str) -> bool {
+        // A thread is muted with its channel.
+        let channel_id = self.parent_channel(channel_id);
         let guild = self.channel_guild.get(channel_id).cloned().unwrap_or_default();
         let Some(s) = self.reads.settings.get(&guild) else {
             return false;
@@ -194,6 +196,7 @@ impl Store {
     /// What a channel notifies: its own setting, else the server's, else the
     /// server's default. Direct messages: every message.
     pub fn notify_level(&self, channel_id: &str) -> Level {
+        let channel_id = self.parent_channel(channel_id);
         let Some(guild_id) = self.channel_guild.get(channel_id) else {
             return Level::All;
         };
@@ -220,6 +223,10 @@ impl Store {
         };
         if m.mentions.iter().any(|u| u.id == me) {
             return true;
+        }
+        // In a thread we did not join only our name is for us.
+        if !self.follows(&m.channel_id) {
+            return false;
         }
         let s = self.reads.settings.get(guild_id);
         if m.mention_everyone && !s.is_some_and(|s| s.suppress_everyone) {
@@ -253,7 +260,7 @@ impl Store {
             return false;
         }
         match self.notify_level(&m.channel_id) {
-            Level::All => true,
+            Level::All => self.follows(&m.channel_id) || self.mentions_me(m),
             Level::Mentions => self.mentions_me(m),
             Level::Nothing => false,
         }
@@ -269,7 +276,7 @@ impl Store {
             return Some(m.id.clone());
         }
         self.guild_of(channel_id)
-            .and_then(|g| g.channels.iter().find(|c| c.id == channel_id))
+            .and_then(|g| g.channels.iter().chain(&g.threads).find(|c| c.id == channel_id))
             .or_else(|| self.dms.iter().find(|c| c.id == channel_id))
             .and_then(|c| c.last_message_id.clone())
     }
@@ -318,6 +325,7 @@ impl Store {
         };
         g.channels
             .iter()
+            .chain(&g.threads)
             .filter(|c| self.unread.contains(&c.id) || self.mentions(&c.id) > 0)
             .filter_map(|c| Some((c.id.clone(), self.latest_message(&c.id)?)))
             .collect()

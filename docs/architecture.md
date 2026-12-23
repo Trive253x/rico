@@ -21,6 +21,7 @@ src/
 ├── store/friends.rs        friends, friend requests, blocked people, friends' status
 ├── store/mentions.rs       who and which roles the `@` list offers in a channel
 ├── store/reads.rs          read positions, mentions, notification settings
+├── store/threads.rs        threads: permissions from the channel, membership
 ├── text.rs                 Discord tags (<@id>, <#id>, <:emoji:id>, <t:…>)
 │                           made readable; `:name:` → server emoji when sending
 │                           spoilers (`||…||`) found and numbered
@@ -74,7 +75,9 @@ src/
 │   ├── jump.rs             going to a message of the open channel (replies)
 │   ├── pins.rs             the panel with the channel's pinned messages
 │   ├── search.rs           the panel to search the messages
-│   ├── found.rs            rows and frame shared by those two panels
+│   ├── threads.rs          the panel with the channel's threads, joining and
+│   │                       leaving, the button under a message
+│   ├── found.rs            rows and frame shared by those panels
 │   ├── members.rs          the member column, in four styles
 │   ├── presence.rs         our status and custom status menu
 │   ├── updates.rs          in-app updates: state, top bar, Settings › About

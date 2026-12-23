@@ -9,13 +9,23 @@ brackets are pull requests.
 
 ## 0.22.0 — unreleased
 
+- **Threads**: the threads you joined are under their channel in the list,
+  in the terminal interface too, with unread marks and mentions; they open
+  and work like a channel. The new button in the header of a channel lists
+  its active threads and, on request, the archived public ones; a message
+  that started a thread has a button that opens it. In a thread the header
+  goes back to its channel and lets you join or leave. Muting and
+  notifications are the channel's; a thread you did not join is never marked
+  unread, and only a mention of your name counts there. Search results in
+  threads are now shown. Not yet: creating, renaming or closing a thread,
+  archived private ones, a thread's own notification settings, forums.
 - **Search in messages**: the magnifier in the header of a channel or a
   conversation (or Ctrl+F) opens the search, in the whole server or only in
   the channel, also only among messages with images, files or links. The
   newest results come first and a click goes to the message, in its
   channel. Discord does the search and is asked only with Enter or a click
   on a filter, never while typing. Not yet: filters by person or date,
-  results in threads, and the search in the terminal interface.
+  and the search in the terminal interface.
 - **Pinned messages**: the pin button in the header of a channel or a
   conversation opens the list of its pinned messages (author, date, text,
   files), the latest pinned first; a click goes to the message. The list is

@@ -1,6 +1,7 @@
 //! The open conversation: the message list, each message's body (text, emojis, mentions, previews, replies) and the composer area.
 
 use super::*;
+use crate::discord::models::{THREAD_CREATED, THREAD_STARTER};
 use iced::widget::column;
 use std::collections::HashSet;
 
@@ -35,14 +36,19 @@ impl Gui {
             Some(g) => g.name().to_string(),
             None => t("Direct messages", "Messaggi diretti").to_string(),
         };
+        let topic: Element<'_, Message> = match self.store.thread(&channel_id) {
+            Some(thread) => self.thread_header(thread),
+            None => text(topic)
+                .size(13)
+                .color(pal::muted())
+                .shaping(Shaping::Advanced)
+                .into(),
+        };
         let mut header_row = row![
             text(self.store.channel_label(&channel_id))
                 .font(BOLD)
                 .shaping(Shaping::Advanced),
-            text(topic)
-                .size(13)
-                .color(pal::muted())
-                .shaping(Shaping::Advanced),
+            topic,
         ]
         .spacing(12)
         .align_y(Vertical::Center);
@@ -55,6 +61,15 @@ impl Gui {
                 Some(Message::ToggleSearch),
                 30.0,
             ));
+            if self.store.channel_guild.contains_key(&channel_id) {
+                header_row = header_row.push(voice::control_button(
+                    &icons::THREADS,
+                    style::Control::On,
+                    t("Threads", "Thread").into(),
+                    Some(Message::ToggleThreads),
+                    30.0,
+                ));
+            }
             header_row = header_row.push(voice::control_button(
                 &icons::PIN,
                 style::Control::On,
@@ -252,10 +267,11 @@ impl Gui {
         let mut prev_day: Option<NaiveDate> = None;
         let channel_id = self.store.current.as_deref().unwrap_or_default();
         // Clicking an existing reaction only needs to see the history.
-        let toggle_reactions = self.store.can(
-            channel_id,
-            permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
-        );
+        let toggle_reactions = self.store.is_active(channel_id)
+            && self.store.can(
+                channel_id,
+                permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
+            );
 
         for m in list {
             let ts = crate::text::parse_ts(&m.timestamp);
@@ -278,6 +294,18 @@ impl Gui {
                 &self.revealed,
                 toggle_reactions,
             );
+            // The thread started from this message, or that it announces.
+            let announced = m
+                .message_reference
+                .as_ref()
+                .filter(|_| m.kind == THREAD_CREATED)
+                .and_then(|r| r.channel_id.as_deref());
+            let content = match self.store.thread(announced.unwrap_or(&m.id)) {
+                Some(thread) if self.store.can(&thread.id, permissions::VIEW_CHANNEL) => {
+                    column![content, threads::chip(thread)].spacing(4).into()
+                }
+                _ => content,
+            };
             let time = ts
                 .map(|t| t.format(self.settings.time_format()).to_string())
                 .unwrap_or_default();
@@ -517,8 +545,8 @@ fn old_messages_bar<'a>() -> Element<'a, Message> {
 
 pub(super) fn no_send_permission() -> &'static str {
     t(
-        "You do not have permission to send messages in this channel.",
-        "Non hai il permesso di inviare messaggi in questo canale.",
+        "You do not have permission to send messages here.",
+        "Non hai il permesso di inviare messaggi qui.",
     )
 }
 
@@ -608,6 +636,11 @@ pub(super) fn message_body<'a>(
     } else if m.attachments.is_empty() && m.embeds.is_empty() {
         let note = if m.kind == 0 {
             t("(empty message)", "(messaggio vuoto)")
+        } else if m.kind == THREAD_STARTER {
+            t(
+                "Thread started from this message.",
+                "Thread nato da questo messaggio.",
+            )
         } else {
             t("(system message)", "(messaggio di sistema)")
         };

@@ -68,6 +68,7 @@ in the top bar or on the login screen, or `--lang it`).
 | Push-to-talk (also with Rico in the background), noise suppression to choose (Standard, RNNoise, DPDFNet 16 kHz; RNNoise takes over when the computer cannot keep up with DPDFNet, from 0.20.0), echo cancellation, automatic gain, verification code per person | ✅ from 0.19.0 |
 | Moderation from the user card (mute, deafen, move, disconnect, timeout, kick, ban) with permissions and confirmation | ✅ tested on Discord |
 | Replying, reacting, uploading files (drag and drop), editing and deleting your messages, going to the replied message | ✅ tested on Discord |
+| Threads: under their channel, the list of active and archived ones, joining and leaving, reading and writing | 🧪 from 0.22.0, tested in the demo, not yet on Discord |
 | Search in messages (server, channel or conversation; images, files, links), going to the result | 🧪 from 0.22.0, tested in the demo, not yet on Discord |
 | Pinned messages of a channel: the list, and going to the message however old it is | 🧪 from 0.22.0, tested in the demo, not yet on Discord |
 | Attach button with the system's file dialog | ✅ |
@@ -185,7 +186,7 @@ The full list, in order and with the reasons, is in
 
 - **Features**: animated avatars; blocking people, nicknames for
   friends, invites;
-  threads, forums, pinning messages; stickers and bot commands; the webcam on
+  creating threads, forums, pinning messages; stickers and bot commands; the webcam on
   Linux;
   server management; the terminal interface at the level of the
   graphical one.

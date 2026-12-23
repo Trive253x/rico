@@ -175,7 +175,12 @@ fn draw_channels(f: &mut Frame, app: &mut App, area: Rect) {
                 }
                 ListItem::new(Line::from(vec![
                     Span::styled(
-                        format!("{} ", crate::text::channel_symbol(*kind)),
+                        format!(
+                            "{}{} ",
+                            // Threads under their channel.
+                            if matches!(kind, 10..=12) { "  " } else { "" },
+                            crate::text::channel_symbol(*kind)
+                        ),
                         Style::new().fg(MUTED),
                     ),
                     Span::styled(name.clone(), style),
@@ -319,8 +324,8 @@ fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             .is_some_and(|c| !app.store.can_send(c));
         let hint = match app.current_title() {
             Some(_) if read_only => tr(
-                "You do not have permission to send messages in this channel",
-                "Non hai il permesso di inviare messaggi in questo canale",
+                "You do not have permission to send messages here",
+                "Non hai il permesso di inviare messaggi qui",
             )
             .to_string(),
             Some(title) => tf!(

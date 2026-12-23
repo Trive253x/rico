@@ -33,6 +33,9 @@ pub const SPEAK: u64 = 1 << 21;
 pub const MUTE_MEMBERS: u64 = 1 << 22;
 pub const DEAFEN_MEMBERS: u64 = 1 << 23;
 pub const MOVE_MEMBERS: u64 = 1 << 24;
+pub const MANAGE_THREADS: u64 = 1 << 34;
+/// Writing in threads: `SEND_MESSAGES` does not count there.
+pub const SEND_MESSAGES_IN_THREADS: u64 = 1 << 38;
 pub const MODERATE_MEMBERS: u64 = 1 << 40;
 
 /// Every permission.
