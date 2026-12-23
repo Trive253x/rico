@@ -157,6 +157,15 @@ impl Gui {
                 }
             }
         }
+        // The authors in the panel of the pinned messages.
+        if let Some(c) = self.pins_shown() {
+            let guild = self.store.channel_guild.get(c).map(String::as_str);
+            for r in &self.pins.rows {
+                if let Some(url) = self.store.avatar_url(guild, &r.author_id, AVATAR_PX) {
+                    wanted.push(as_avatar(url));
+                }
+            }
+        }
         // The open profile.
         if let Some(p) = &self.profile {
             for (url, kind) in p.images(&self.store) {

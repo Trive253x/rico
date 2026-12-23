@@ -26,6 +26,7 @@ mod messages;
 mod notify;
 mod people;
 mod picker;
+mod pins;
 mod preferences;
 mod presence;
 mod profile;
@@ -110,8 +111,8 @@ const MAX_SMALL_DOWNLOADS: usize = 8;
 /// Pictures of private conversations downloaded for their list.
 const MAX_DM_PICTURES: usize = 100;
 /// Older pages loaded at most to reach the message a reply answers
-/// (50 messages each).
-const JUMP_PAGES: u8 = 10;
+/// (50 messages each); one further back is shown with those around it.
+const JUMP_PAGES: u8 = 2;
 /// How long the message reached stays highlighted.
 const HIGHLIGHT: Duration = Duration::from_millis(1800);
 
@@ -351,6 +352,8 @@ pub enum Message {
     History {
         channel_id: String,
         older: bool,
+        /// `Store::history_epoch` when it was asked.
+        epoch: u64,
         result: Result<Vec<DMessage>, String>,
     },
     ComposerChanged(String),
@@ -459,6 +462,26 @@ pub enum Message {
     Scrolled(scrollable::Viewport),
     /// A click on the line of a reply: go to the message it answers.
     JumpToMessage(String),
+    /// The messages around one far back in the history.
+    AroundLoaded {
+        channel_id: String,
+        message_id: String,
+        epoch: u64,
+        result: Result<Vec<DMessage>, String>,
+    },
+    /// From an old part of the history to the latest messages.
+    BackToLatest,
+    /// The panel with the channel's pinned messages.
+    TogglePins,
+    ClosePins,
+    /// The next page of pins, or the failed one again.
+    MorePins,
+    PinsLoaded {
+        request: u64,
+        result: Result<Box<crate::discord::models::PinsPage>, String>,
+    },
+    /// A click on a pin: go to the message.
+    OpenPin(String),
     /// Where that message is in the list (offset from the bottom).
     JumpOffset(f32),
     /// The highlight of the message reached ends.
@@ -779,6 +802,8 @@ pub struct Gui {
     profile: Option<profile::ProfileView>,
     /// Open role card (from a role mention).
     role_view: Option<role::RoleView>,
+    /// Pinned messages of the open channel.
+    pins: pins::Pins,
     /// Search in the compact member list (only the loaded members).
     member_filter: String,
     /// Offline people unfolded in the member list by activity.
@@ -903,6 +928,7 @@ impl Gui {
             voice_session: None,
             profile: None,
             role_view: None,
+            pins: pins::Pins::default(),
             member_filter: String::new(),
             offline_open: false,
             stream_view: None,
@@ -1141,6 +1167,7 @@ impl Gui {
             || self.golive_picker.is_some()
             || self.profile.is_some()
             || self.role_view.is_some()
+            || self.pins_shown().is_some()
             || self.stream_view.is_some()
             || self.viewer.is_some()
     }
@@ -1261,12 +1288,19 @@ impl Gui {
             | Message::ClearFiles
             | Message::Scrolled(..)
             | Message::JumpToMessage(..)
+            | Message::AroundLoaded { .. }
+            | Message::BackToLatest
             | Message::JumpOffset(..)
             | Message::EndHighlight(..)
             | Message::HoverStart(..)
             | Message::HoverEnd(..)
             | Message::NotificationClicked(..)
             | Message::AckDue(..)) => return self.handle_messages(m),
+            m @ (Message::TogglePins
+            | Message::ClosePins
+            | Message::MorePins
+            | Message::PinsLoaded { .. }
+            | Message::OpenPin(..)) => return self.handle_pins(m),
             m @ (Message::OpenUserMenu { .. }
             | Message::CloseUserMenu
             | Message::UserAction(..)
@@ -1675,11 +1709,13 @@ impl Gui {
             GatewayEvent::MessageAck(a) => self.store.apply_ack(&a),
             GatewayEvent::GuildNotify(g) => self.store.set_notify_settings(*g),
             GatewayEvent::MessageUpdate(u) => {
+                self.pins.stale(&u.id);
                 self.store.update_message(*u);
                 return self.request_previews();
             }
             GatewayEvent::MessageDelete(d) => {
                 self.forget_message(&d.id);
+                self.pins.forget(&d.id);
                 self.store.delete_message(&d);
             }
             GatewayEvent::RelationshipUpsert(r) => {
@@ -1775,6 +1811,7 @@ impl Gui {
         self.guild = None;
         self.friends.open = true;
         self.friends.confirm_remove = None;
+        self.pins.open = false;
         self.hovered = None;
         self.jump = None;
         self.highlight = None;
@@ -1785,6 +1822,7 @@ impl Gui {
 
     fn open_channel(&mut self, id: String) -> Task<Message> {
         self.friends.open = false;
+        self.pins.open = false;
         self.hovered = None;
         self.jump = None;
         self.highlight = None;
@@ -1875,6 +1913,9 @@ impl Gui {
                     .on_press(Message::ClosePicker),
                 panel
             ]);
+        }
+        if self.screen == Screen::Main && self.pins_shown().is_some() {
+            layers = layers.push(pins::view(&self.pins, &self.store, &self.small_images));
         }
         if let Some(v) = self.viewer.as_ref().filter(|_| self.screen == Screen::Main) {
             layers = layers.push(Self::view_viewer(v));

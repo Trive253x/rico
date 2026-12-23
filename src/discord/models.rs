@@ -455,6 +455,37 @@ pub struct Message {
     pub guild_id: Option<String>,
 }
 
+/// A page of the pinned messages of a channel, the latest pinned first.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PinsPage {
+    /// An unreadable pin is skipped. At most [`MAX_PINS_PAGE`].
+    #[serde(default, deserialize_with = "de_pins")]
+    pub items: Vec<Pin>,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Pin {
+    /// When it was pinned: where the next page starts.
+    #[serde(default)]
+    pub pinned_at: String,
+    pub message: Message,
+}
+
+/// Most pins in a page (Discord's own limit).
+pub const MAX_PINS_PAGE: usize = 50;
+
+fn de_pins<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Pin>, D::Error> {
+    let raw: Option<Vec<serde_json::Value>> = Option::deserialize(d)?;
+    Ok(raw
+        .unwrap_or_default()
+        .into_iter()
+        .take(MAX_PINS_PAGE)
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
 /// Most embeds kept per message (Discord's own limit).
 pub const MAX_EMBEDS: usize = 10;
 /// Most fields kept per embed (Discord's own limit).
