@@ -1,4 +1,5 @@
-//! `DPDFNet` (Ceva, Apache-2.0): `DeepFilterNet2` with dual-path blocks.
+//! `DPDFNet` (Ceva, Apache-2.0): a family built on `DeepFilterNet2`; Rico
+//! uses its `baseline`, the one without the dual-path blocks.
 //!
 //! Trained against over-attenuation. One ONNX graph does the features, the
 //! network and the deep filter; here only the causal STFT around it, as in
@@ -328,8 +329,8 @@ impl DpdfNet {
     }
 
     /// Cleans 10 ms at 48 kHz in place; the result is 10 ms late (the
-    /// second half of the window is needed first), plus 2 ms for the
-    /// filters to and from 16 kHz.
+    /// second half of the window is needed first), plus the 40 ms the model
+    /// looks ahead and 2 ms for the filters to and from 16 kHz.
     pub fn process(&mut self, chunk: &mut [f32; HOP]) -> Result<()> {
         let mut low = std::mem::take(&mut self.low);
         self.resampler.down(chunk, &mut low);
