@@ -137,7 +137,7 @@ From Hugging Face `Ceva-IP/DPDFNet` at revision
   - Test: 300 Hz, 3 kHz and 6 kHz pass within ±15 %, 12 kHz is cut below
     5 %.
   - The filters add 2 ms of delay.
-- **Inference**: `tract-onnx` 0.23.10 (Sonos) and `realfft`, direct
+- **Inference**: `tract-onnx` 0.23.11 (Sonos) and `realfft`, direct
   dependencies. `tract-linalg` compiles optimized kernels with `cc` (native
   code).
 

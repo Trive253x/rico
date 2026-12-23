@@ -1,6 +1,6 @@
 [package]
 name = "rico"
-version = "0.21.0"
+version = "0.21.1"
 edition = "2021"
 rust-version = "1.91"
 description = "A lightweight, native alternative Discord client"
@@ -71,7 +71,7 @@ auto-req = "builtin"
 [dependencies]
 aes-gcm = "0.10"
 anyhow = "1"
-base64 = "0.22"
+base64 = "0.23"
 # Already used by reqwest and iced: shared buffers for file uploads.
 bytes = "1"
 chacha20poly1305 = "0.10"
@@ -100,11 +100,11 @@ opus = "0.4"
 # Cisco's OpenH264 (C++, built from source): decodes the H.264 video of Go
 # Live streams. Only `video::decoder` uses it, on its own thread, with limits.
 openh264 = "0.9"
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 # The system's file dialog for the attach button (Windows: the common item
 # dialog; Linux: the XDG portal, no GTK). Approved by the owner with item 3.1
 # of docs/todo.md (2026-11-16).
-rfd = { version = "0.15", default-features = false, features = ["tokio", "xdg-portal"] }
+rfd = { version = "0.16", default-features = false, features = ["tokio", "xdg-portal"] }
 rand = "0.8"
 ratatui = "0.30"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -122,7 +122,7 @@ sonora = "0.3"
 nnnoiseless = { version = "0.5.2", default-features = false }
 # Pinned exactly: tract changes its API between minor versions; the DPDFNet
 # code is reviewed (and the real-model test run) at each update.
-tract-onnx = "=0.23.10"
+tract-onnx = "=0.23.11"
 realfft = "3.5"
 # Updates: the version rules and the signature of the release manifest.
 # Both already in Cargo.lock (semver through the build tools, ed25519-dalek
