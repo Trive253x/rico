@@ -53,8 +53,8 @@ in the top bar or on the login screen, or `--lang it`).
 | Stream window "theatre" (video over the whole window, controls that hide) and mini player over the chat (Esc) | ✅ from 0.20.0, tested in the demo |
 | Streaming your screen or a window (Go Live), with the program's sound | ✅ tested in the demo and on Discord (watched from the official client) |
 | Call view like Discord's: people as tiles with their webcam, streams in the middle | ✅ from 0.21.0, tested in the demo |
-| Webcams: seeing the others' | 🧪 from 0.21.0, tested in the demo, not yet on Discord |
-| Webcams: sending yours (Windows) | 🧪 from 0.21.0, tested in the demo and against the test server, not yet on Discord |
+| Webcams: seeing the others' | ✅ from 0.21.0, tested on Discord |
+| Webcams: sending yours (Windows) | ✅ from 0.21.0, tested on Discord |
 | User profiles: account and server profile (banner, bio, pronouns, roles, member since) | ✅ |
 | English or Italian interface | ✅ |
 | Per-channel permissions: hidden channels, read-only channels, voice channels you cannot join | ✅ |
