@@ -9,6 +9,13 @@ brackets are pull requests.
 
 ## 0.22.0 — unreleased
 
+- **Search in messages**: the magnifier in the header of a channel or a
+  conversation (or Ctrl+F) opens the search, in the whole server or only in
+  the channel, also only among messages with images, files or links. The
+  newest results come first and a click goes to the message, in its
+  channel. Discord does the search and is asked only with Enter or a click
+  on a filter, never while typing. Not yet: filters by person or date,
+  results in threads, and the search in the terminal interface.
 - **Pinned messages**: the pin button in the header of a channel or a
   conversation opens the list of its pinned messages (author, date, text,
   files), the latest pinned first; a click goes to the message. The list is

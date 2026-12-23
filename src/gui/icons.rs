@@ -78,6 +78,10 @@ icon!(
     r##"<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>"##
 );
 icon!(
+    SEARCH,
+    r##"<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/>"##
+);
+icon!(
     PIN,
     r##"<path d="M9 3.5h6M10 3.5v6l-3.5 4.5h11L14 9.5v-6M12 14v6.5"/>"##
 );

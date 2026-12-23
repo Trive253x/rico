@@ -268,6 +268,27 @@ impl Gui {
                 _ => None,
             }));
         }
+        if self.screen == Screen::Main && self.store.current.is_some() && !self.popup_open() {
+            subs.push(event::listen_with(|event, _status, _window| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Character(c),
+                    modifiers,
+                    ..
+                }) if modifiers.command() && !modifiers.shift() && !modifiers.alt() && c.as_str() == "f" => {
+                    Some(Message::ToggleSearch)
+                }
+                _ => None,
+            }));
+        }
+        if self.search_shown() {
+            subs.push(event::listen_with(|event, _status, _window| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::CloseSearch),
+                _ => None,
+            }));
+        }
         if self.pins_shown().is_some() {
             subs.push(event::listen_with(|event, _status, _window| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {

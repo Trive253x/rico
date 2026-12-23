@@ -13,6 +13,7 @@ mod compose;
 mod context;
 mod covered;
 mod folders;
+mod found;
 mod friends;
 mod golive;
 mod icons;
@@ -32,6 +33,7 @@ mod presence;
 mod profile;
 mod ptt;
 mod role;
+mod search;
 mod selectable;
 mod settings;
 mod stream;
@@ -480,6 +482,25 @@ pub enum Message {
         request: u64,
         result: Result<Box<crate::discord::models::PinsPage>, String>,
     },
+    /// The panel to search the messages.
+    ToggleSearch,
+    CloseSearch,
+    SearchInput(String),
+    /// Enter: Discord is asked.
+    SearchSubmit,
+    SearchOnlyChannel(bool),
+    SearchHas(rest::Has),
+    /// The next page of results, or the failed one again.
+    MoreResults,
+    SearchLoaded {
+        request: u64,
+        result: Result<Box<crate::discord::models::SearchPage>, String>,
+    },
+    /// A click on a result: go to the message, in its channel.
+    OpenResult {
+        channel_id: String,
+        message_id: String,
+    },
     /// A click on a pin: go to the message.
     OpenPin(String),
     /// Where that message is in the list (offset from the bottom).
@@ -804,6 +825,8 @@ pub struct Gui {
     role_view: Option<role::RoleView>,
     /// Pinned messages of the open channel.
     pins: pins::Pins,
+    /// Search in the messages.
+    search: search::Search,
     /// Search in the compact member list (only the loaded members).
     member_filter: String,
     /// Offline people unfolded in the member list by activity.
@@ -929,6 +952,7 @@ impl Gui {
             profile: None,
             role_view: None,
             pins: pins::Pins::default(),
+            search: search::Search::default(),
             member_filter: String::new(),
             offline_open: false,
             stream_view: None,
@@ -1168,6 +1192,7 @@ impl Gui {
             || self.profile.is_some()
             || self.role_view.is_some()
             || self.pins_shown().is_some()
+            || self.search_shown()
             || self.stream_view.is_some()
             || self.viewer.is_some()
     }
@@ -1296,6 +1321,15 @@ impl Gui {
             | Message::HoverEnd(..)
             | Message::NotificationClicked(..)
             | Message::AckDue(..)) => return self.handle_messages(m),
+            m @ (Message::ToggleSearch
+            | Message::CloseSearch
+            | Message::SearchInput(..)
+            | Message::SearchSubmit
+            | Message::SearchOnlyChannel(..)
+            | Message::SearchHas(..)
+            | Message::MoreResults
+            | Message::SearchLoaded { .. }
+            | Message::OpenResult { .. }) => return self.handle_search(m),
             m @ (Message::TogglePins
             | Message::ClosePins
             | Message::MorePins
@@ -1710,12 +1744,16 @@ impl Gui {
             GatewayEvent::GuildNotify(g) => self.store.set_notify_settings(*g),
             GatewayEvent::MessageUpdate(u) => {
                 self.pins.stale(&u.id);
+                if let Some(c) = &u.content {
+                    self.search.edited(&u.id, c, &self.store);
+                }
                 self.store.update_message(*u);
                 return self.request_previews();
             }
             GatewayEvent::MessageDelete(d) => {
                 self.forget_message(&d.id);
                 self.pins.forget(&d.id);
+                self.search.forget(&d.id);
                 self.store.delete_message(&d);
             }
             GatewayEvent::RelationshipUpsert(r) => {
@@ -1763,6 +1801,7 @@ impl Gui {
                 }
             }
         }
+        self.search.check_permissions(&self.store);
         if self.store.close_if_hidden() {
             self.close_picker();
             let rows = self.store.channel_rows(self.guild);
@@ -1812,6 +1851,7 @@ impl Gui {
         self.friends.open = true;
         self.friends.confirm_remove = None;
         self.pins.open = false;
+        self.search.open = false;
         self.hovered = None;
         self.jump = None;
         self.highlight = None;
@@ -1823,6 +1863,7 @@ impl Gui {
     fn open_channel(&mut self, id: String) -> Task<Message> {
         self.friends.open = false;
         self.pins.open = false;
+        self.search.open = false;
         self.hovered = None;
         self.jump = None;
         self.highlight = None;
@@ -1913,6 +1954,9 @@ impl Gui {
                     .on_press(Message::ClosePicker),
                 panel
             ]);
+        }
+        if self.screen == Screen::Main && self.search_shown() {
+            layers = layers.push(search::view(&self.search, &self.store, &self.small_images));
         }
         if self.screen == Screen::Main && self.pins_shown().is_some() {
             layers = layers.push(pins::view(&self.pins, &self.store, &self.small_images));

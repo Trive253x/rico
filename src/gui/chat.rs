@@ -49,6 +49,13 @@ impl Gui {
         header_row = header_row.push(space::horizontal());
         if self.can_see_pins(&channel_id) {
             header_row = header_row.push(voice::control_button(
+                &icons::SEARCH,
+                style::Control::On,
+                t("Search messages (Ctrl+F)", "Cerca nei messaggi (Ctrl+F)").into(),
+                Some(Message::ToggleSearch),
+                30.0,
+            ));
+            header_row = header_row.push(voice::control_button(
                 &icons::PIN,
                 style::Control::On,
                 t("Pinned messages", "Messaggi fissati").into(),

@@ -157,6 +157,15 @@ impl Gui {
                 }
             }
         }
+        // The authors of the search results.
+        if self.search_shown() {
+            for r in &self.search.rows {
+                let guild = self.store.channel_guild.get(&r.channel_id).map(String::as_str);
+                if let Some(url) = self.store.avatar_url(guild, &r.author_id, AVATAR_PX) {
+                    wanted.push(as_avatar(url));
+                }
+            }
+        }
         // The authors in the panel of the pinned messages.
         if let Some(c) = self.pins_shown() {
             let guild = self.store.channel_guild.get(c).map(String::as_str);

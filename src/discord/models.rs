@@ -486,6 +486,43 @@ fn de_pins<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Pin>, D::Error>
         .collect())
 }
 
+/// Results of a search in the messages, the newest first.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SearchPage {
+    /// Discord nests each message in a list of its own. An unreadable one
+    /// is skipped. At most [`MAX_SEARCH_PAGE`].
+    #[serde(default, deserialize_with = "de_results")]
+    pub messages: Vec<Message>,
+    #[serde(default)]
+    pub total_results: u64,
+    /// Instead of the results: the place is still being indexed
+    /// ([`SEARCH_NOT_READY`]).
+    #[serde(default)]
+    pub code: Option<u64>,
+    /// Seconds to wait before asking again.
+    #[serde(default)]
+    pub retry_after: Option<f64>,
+}
+
+/// Most results in a page (Discord's own limit).
+pub const MAX_SEARCH_PAGE: usize = 25;
+/// "Index not yet available. Try again later".
+pub const SEARCH_NOT_READY: u64 = 110_000;
+
+fn de_results<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Message>, D::Error> {
+    let raw: Option<Vec<serde_json::Value>> = Option::deserialize(d)?;
+    Ok(raw
+        .unwrap_or_default()
+        .into_iter()
+        .take(MAX_SEARCH_PAGE)
+        .filter_map(|v| match v {
+            serde_json::Value::Array(l) => l.into_iter().next(),
+            _ => None,
+        })
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
 /// Most embeds kept per message (Discord's own limit).
 pub const MAX_EMBEDS: usize = 10;
 /// Most fields kept per embed (Discord's own limit).

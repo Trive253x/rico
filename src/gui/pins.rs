@@ -5,8 +5,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use iced::widget::column;
-
+use super::found::Row;
 use super::*;
 use crate::discord::models::{Pin, PinsPage};
 use crate::store::Store;
@@ -15,65 +14,6 @@ use crate::store::Store;
 const FRESH: Duration = Duration::from_secs(60);
 /// Most pins kept (Discord allows 250 per channel).
 const MAX_PINS: usize = 250;
-/// Text shown of each pin.
-const MAX_CHARS: usize = 400;
-const MAX_LINES: usize = 8;
-const WIDTH: f32 = 400.0;
-/// Distance from the top of the window: under the channel's header.
-const TOP: f32 = 88.0;
-
-/// A pin as the panel shows it, prepared once when it arrives.
-#[derive(Debug, Clone)]
-pub struct Row {
-    pub message_id: String,
-    pub author_id: String,
-    author: String,
-    when: String,
-    text: String,
-}
-
-impl Row {
-    fn new(m: &DMessage, store: &Store, channel_id: &str, time: &str) -> Self {
-        let guild = store.channel_guild.get(channel_id).map(String::as_str);
-        let ctx = store.text_ctx(Some(channel_id));
-        // Rendered whole, then cut: a cut spoiler would no longer be hidden.
-        let mut parts = vec![crate::text::render_content(&m.content, &ctx)];
-        if m.content.trim().is_empty() {
-            parts = m
-                .embeds
-                .iter()
-                .filter_map(|e| e.title.as_deref().or(e.description.as_deref()))
-                .take(1)
-                .map(|s| crate::text::render_content(s, &ctx))
-                .collect();
-        }
-        match m.attachments.as_slice() {
-            [] => {}
-            [one] => parts.push(tf!("File: {}", "File: {}", one.filename)),
-            many => parts.push(tf!("{} files", "{} file", many.len())),
-        }
-        Self {
-            message_id: m.id.clone(),
-            author_id: m.author.id.clone(),
-            author: store.name_in(guild, &m.author),
-            when: crate::text::parse_ts(&m.timestamp)
-                .map(|d| format!("{} {}", crate::text::day_label(d.date_naive()), d.format(time)))
-                .unwrap_or_default(),
-            text: shorten(&parts.join("\n")),
-        }
-    }
-}
-
-fn shorten(s: &str) -> String {
-    let s = s.trim();
-    let lines: Vec<&str> = s.lines().take(MAX_LINES).collect();
-    let mut out: String = lines.join("\n").chars().take(MAX_CHARS).collect();
-    if out.len() < s.len() {
-        out.push('…');
-    }
-    out
-}
-
 #[derive(Debug, Default)]
 pub struct Pins {
     pub open: bool,
@@ -178,9 +118,7 @@ impl Gui {
         for Pin { message, .. } in &page.items {
             let known = self.pins.rows.iter().any(|r| r.message_id == message.id);
             if message.channel_id == channel_id && !known && self.pins.rows.len() < MAX_PINS {
-                self.pins
-                    .rows
-                    .push(Row::new(message, &self.store, &channel_id, time));
+                self.pins.rows.push(Row::new(message, &self.store, time));
             }
         }
         // The same start again would load the same page for ever.
@@ -225,43 +163,14 @@ pub fn view<'a>(
     store: &'a Store,
     images: &'a HashMap<String, Preview>,
 ) -> Element<'a, Message> {
-    let guild = store.channel_guild.get(&pins.channel_id).map(String::as_str);
     let mut list = Column::new().spacing(6);
     for r in &pins.rows {
-        let image = store
-            .avatar_url(guild, &r.author_id, AVATAR_PX)
-            .and_then(|u| images.get(&u));
-        list = list.push(
-            button(
-                row![
-                    avatar_with(&r.author, &r.author_id, 28.0, image),
-                    column![
-                        row![
-                            text(&r.author)
-                                .size(13)
-                                .font(SEMIBOLD)
-                                .color(user_color(&r.author_id))
-                                .shaping(Shaping::Advanced),
-                            text(&r.when).size(11).color(pal::muted()),
-                        ]
-                        .spacing(8)
-                        .align_y(Vertical::Center),
-                        text(&r.text)
-                            .size(13)
-                            .color(pal::text())
-                            .shaping(Shaping::Advanced)
-                            .wrapping(text::Wrapping::WordOrGlyph),
-                    ]
-                    .spacing(2)
-                    .width(Length::Fill),
-                ]
-                .spacing(10),
-            )
-            .on_press(Message::OpenPin(r.message_id.clone()))
-            .width(Length::Fill)
-            .padding([8, 10])
-            .style(ghost),
-        );
+        list = list.push(found::row_view(
+            r,
+            store,
+            images,
+            Message::OpenPin(r.message_id.clone()),
+        ));
     }
     let note = if pins.loading {
         Some(t("Loading…", "Caricamento…").to_string())
@@ -300,65 +209,6 @@ pub fn view<'a>(
         );
     }
 
-    let panel = container(
-        column![
-            row![
-                text(t("Pinned messages", "Messaggi fissati")).size(15).font(BOLD),
-                space::horizontal(),
-                button(text(t("Close (Esc)", "Chiudi (Esc)")).size(12))
-                    .on_press(Message::ClosePins)
-                    .padding([4, 10])
-                    .style(ghost),
-            ]
-            .align_y(Vertical::Center),
-            scrollable(list).direction(thin()).style(thin_scrollbar),
-        ]
-        .spacing(10)
-        .width(WIDTH),
-    )
-    .padding([12, 12])
-    .max_height(520.0)
-    .style(outlined);
-
-    // A click outside closes it, one on the panel does not.
-    opaque(
-        mouse_area(
-            container(opaque(panel))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(Horizontal::Right)
-                .padding(Padding {
-                    top: TOP,
-                    right: 16.0,
-                    bottom: 16.0,
-                    left: 16.0,
-                }),
-        )
-        .on_press(Message::ClosePins),
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn long_pins_are_shortened() {
-        assert_eq!(shorten("  hi\n"), "hi");
-        assert_eq!(shorten(&"x".repeat(1000)).chars().count(), MAX_CHARS + 1);
-        assert_eq!(shorten(&"a\n".repeat(30)).lines().count(), MAX_LINES);
-    }
-
-    #[test]
-    fn a_cut_spoiler_stays_hidden() {
-        let store = Store::demo();
-        let secret = format!("||{}||", "secret ".repeat(100));
-        let m = crate::demo::local_message("1001", None, &secret, None);
-        let row = Row::new(&m, &store, "1001", "%H:%M");
-        assert!(
-            row.text.ends_with('…') && !row.text.contains("secret"),
-            "{}",
-            row.text
-        );
-    }
+    let title = t("Pinned messages", "Messaggi fissati");
+    found::panel(title, Message::ClosePins, None, list)
 }

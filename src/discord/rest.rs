@@ -12,7 +12,8 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 
 use super::models::{
-    Channel, Emoji, GifResult, GuildNotifySettings, Message, PinsPage, User, UserProfile, MAX_PINS_PAGE,
+    Channel, Emoji, GifResult, GuildNotifySettings, Message, PinsPage, SearchPage, User, UserProfile,
+    MAX_PINS_PAGE, MAX_SEARCH_PAGE, SEARCH_NOT_READY,
 };
 use super::USER_AGENT;
 
@@ -289,7 +290,8 @@ impl Rest {
                 }
                 None => {}
             }
-            let resp = req.send().await?;
+            // Errors without the address: it can hold the words searched.
+            let resp = req.send().await.map_err(reqwest::Error::without_url)?;
             let status = resp.status();
 
             if status == StatusCode::TOO_MANY_REQUESTS {
@@ -319,7 +321,7 @@ impl Rest {
                 return Err(ApiError::new(status.as_u16(), &text).into());
             }
             // 204 No Content (kick, ban…): an empty body reads as `null`.
-            let body = resp.bytes().await?;
+            let body = resp.bytes().await.map_err(reqwest::Error::without_url)?;
             let body: &[u8] = if body.is_empty() { b"null" } else { &body };
             return Ok(serde_json::from_slice::<T>(body)?);
         }
@@ -398,6 +400,26 @@ impl Rest {
     pub async fn pins(&self, channel_id: &str, before: Option<&str>) -> Result<PinsPage> {
         self.call(Method::GET, &pins_path(channel_id, before)?, None)
             .await
+    }
+
+    /// Searches the messages of a server, a channel or a conversation, the
+    /// newest first, or the results older than `before`. Asked only when the
+    /// user searches. A place Discord is still indexing is asked again a few
+    /// times, after the wait it says.
+    pub async fn search(&self, query: &SearchQuery, before: Option<&str>) -> Result<SearchPage> {
+        let path = query.path(before)?;
+        for _ in 0..SEARCH_TRIES {
+            let page: SearchPage = self.call(Method::GET, &path, None).await?;
+            if page.code != Some(SEARCH_NOT_READY) {
+                return Ok(page);
+            }
+            let wait = page.retry_after.unwrap_or(2.0).clamp(1.0, 10.0);
+            tokio::time::sleep(Duration::from_secs_f64(wait)).await;
+        }
+        bail!(crate::i18n::t(
+            "Discord is still preparing the search here: try again shortly",
+            "Discord sta ancora preparando la ricerca qui: riprova tra poco"
+        ))
     }
 
     /// Trending GIFs (empty `query`) or search results, in the small format
@@ -814,6 +836,77 @@ fn reaction_path(e: &Emoji) -> Option<String> {
 }
 
 /// Encodes text for a query string (RFC 3986: only unreserved characters stay as they are).
+/// Longest text to search for (Discord's own limit).
+pub const MAX_SEARCH_CHARS: usize = 1024;
+const SEARCH_TRIES: usize = 4;
+
+/// What a message must have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Has {
+    Image,
+    File,
+    Link,
+}
+
+/// A search in the messages.
+#[derive(Clone)]
+pub struct SearchQuery {
+    /// `None` in direct messages.
+    pub guild_id: Option<String>,
+    pub channel_id: String,
+    /// Only `channel_id`, not the whole server.
+    pub only_channel: bool,
+    pub content: String,
+    pub has: Option<Has>,
+}
+
+/// Without the words searched: they are not for the log.
+impl std::fmt::Debug for SearchQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SearchQuery")
+            .field("only_channel", &self.only_channel)
+            .field("has", &self.has)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SearchQuery {
+    fn path(&self, before: Option<&str>) -> Result<String> {
+        let ids = [self.guild_id.as_deref(), Some(self.channel_id.as_str()), before];
+        if !ids.into_iter().flatten().all(crate::media::valid_id) {
+            bail!("invalid id");
+        }
+        let mut path = match &self.guild_id {
+            Some(g) => format!("/guilds/{g}/messages/search?limit={MAX_SEARCH_PAGE}"),
+            None => format!(
+                "/channels/{}/messages/search?limit={MAX_SEARCH_PAGE}",
+                self.channel_id
+            ),
+        };
+        if self.guild_id.is_some() && self.only_channel {
+            // The channel is open in front of the user: its results are
+            // wanted also if it is age-restricted (left out by default).
+            let _ = write!(path, "&channel_id={}&include_nsfw=true", self.channel_id);
+        }
+        let content: String = self.content.chars().take(MAX_SEARCH_CHARS).collect();
+        if !content.is_empty() {
+            path.push_str("&content=");
+            path.push_str(&encode_query(&content));
+        }
+        match self.has {
+            Some(Has::Image) => path.push_str("&has=image"),
+            Some(Has::File) => path.push_str("&has=file"),
+            Some(Has::Link) => path.push_str("&has=link"),
+            None => {}
+        }
+        if let Some(before) = before {
+            path.push_str("&max_id=");
+            path.push_str(before);
+        }
+        Ok(path)
+    }
+}
+
 fn pins_path(channel_id: &str, before: Option<&str>) -> Result<String> {
     if !crate::media::valid_id(channel_id) {
         bail!("invalid id");
@@ -842,6 +935,55 @@ fn encode_query(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn search_requests_and_answers() {
+        let mut q = SearchQuery {
+            guild_id: Some("7".into()),
+            channel_id: "12".into(),
+            only_channel: false,
+            content: "caffè & x=1".into(),
+            has: Some(Has::Link),
+        };
+        assert_eq!(
+            q.path(None).unwrap(),
+            "/guilds/7/messages/search?limit=25&content=caff%C3%A8%20%26%20x%3D1&has=link"
+        );
+        q.only_channel = true;
+        q.has = None;
+        q.content = "a".into();
+        assert_eq!(
+            q.path(Some("99")).unwrap(),
+            "/guilds/7/messages/search?limit=25&channel_id=12&include_nsfw=true&content=a&max_id=99"
+        );
+        q.guild_id = None;
+        assert_eq!(
+            q.path(None).unwrap(),
+            "/channels/12/messages/search?limit=25&content=a"
+        );
+        q.content = "x".repeat(5000);
+        assert!(q.path(None).unwrap().len() < MAX_SEARCH_CHARS + 100);
+        // Values from outside never change the address.
+        assert!(q.path(Some("1&limit=9")).is_err());
+        q.channel_id = "../1".into();
+        assert!(q.path(None).is_err());
+        // The words searched do not end up in the log.
+        q.content = "secret".into();
+        assert!(!format!("{q:?}").contains("secret"));
+
+        // Unreadable results are skipped, the others stay.
+        let page: SearchPage = serde_json::from_str(
+            r#"{"total_results": 9, "messages": [[], 3, [{"id": 1}],
+                [{"id": "1", "channel_id": "12", "author": {"id": "2", "username": "a"}}]]}"#,
+        )
+        .unwrap();
+        assert_eq!((page.messages.len(), page.total_results), (1, 9));
+        let wait: SearchPage = serde_json::from_str(
+            r#"{"message": "Index not yet available", "code": 110000, "documents_indexed": 0, "retry_after": 2}"#,
+        )
+        .unwrap();
+        assert_eq!((wait.code, wait.retry_after), (Some(SEARCH_NOT_READY), Some(2.0)));
+    }
+
     #[test]
     fn pins_requests_and_answers() {
         assert_eq!(
