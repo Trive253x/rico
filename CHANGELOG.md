@@ -39,7 +39,7 @@ brackets are pull requests.
   nothing is marked as read in the meantime.
 - A long channel or thread name fades out before the buttons of the header,
   which always stay in their place (a long thread name used to push the
-  pins and members buttons out of sight).
+  pins and members buttons out of sight); under the mouse it shows whole.
 - **Member list of big servers**: going from a channel to another could leave
   "No members to show". A late change to the list of the channel left wiped
   the new one; now only a sync starts another list.

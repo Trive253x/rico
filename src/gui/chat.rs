@@ -7,59 +7,113 @@ use std::collections::HashSet;
 
 /// How long the end of a cut line takes to fade out.
 const FADE: f32 = 40.0;
+/// Size of the name in the header, and of what follows it.
+const NAME: f32 = 14.0;
+const PLACE: f32 = 13.0;
+/// Between the parts of the header.
+const GAP: f32 = 12.0;
 
-/// One line as wide as it can be: what does not fit fades into the
-/// background on the right, instead of being cut sharply. A line that fits
-/// looks as it is.
-fn faded<'a>(line: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    let bg = pal::bg();
-    let fade = iced::gradient::Linear::new(iced::Degrees(90.0))
-        .add_stop(0.0, iced::Color { a: 0.0, ..bg })
-        .add_stop(1.0, bg);
-    stack![
-        container(line).width(Length::Fill).clip(true),
-        container(
-            container(space::horizontal())
-                .width(FADE)
-                .height(Length::Fill)
-                .style(move |_: &_| container::Style::default().background(fade)),
+/// How wide a text is on one line.
+fn line_width(content: &str, font: iced::Font, size: f32) -> f32 {
+    use iced::advanced::text::{Paragraph as _, Renderer as Measure, Text};
+    <iced::Renderer as Measure>::Paragraph::with_text(Text {
+        content,
+        bounds: iced::Size::INFINITE,
+        size: size.into(),
+        line_height: text::LineHeight::default(),
+        font,
+        align_x: text::Alignment::Left,
+        align_y: Vertical::Top,
+        shaping: Shaping::Advanced,
+        wrapping: text::Wrapping::None,
+    })
+    .min_width()
+}
+
+/// A name, and the place it is in if any, on one line as wide as it can be.
+/// What does not fit fades into the background on the right instead of
+/// being cut sharply, and the whole line comes up under the mouse.
+fn title_line<'a>(name: String, place: Option<String>) -> Element<'a, Message> {
+    let wanted = line_width(&name, BOLD, NAME)
+        + place
+            .as_deref()
+            .map_or(0.0, |p| GAP + line_width(p, iced::Font::DEFAULT, PLACE));
+    let line = iced::widget::responsive(move |room| {
+        let mut line = row![text(name.clone())
+            .size(NAME)
+            .font(BOLD)
+            .shaping(Shaping::Advanced)
+            .wrapping(text::Wrapping::None)]
+        .spacing(GAP)
+        .align_y(Vertical::Center);
+        if let Some(p) = place.clone() {
+            line = line.push(
+                text(p)
+                    .size(PLACE)
+                    .color(pal::muted())
+                    .shaping(Shaping::Advanced)
+                    .wrapping(text::Wrapping::None),
+            );
+        }
+        let line = container(line)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(Vertical::Center)
+            .clip(true);
+        if wanted <= room.width {
+            return line.into();
+        }
+        let bg = pal::bg();
+        let fade = iced::gradient::Linear::new(iced::Degrees(90.0))
+            .add_stop(0.0, iced::Color { a: 0.0, ..bg })
+            .add_stop(1.0, bg);
+        let faded = stack![
+            line,
+            container(
+                container(iced::widget::space::horizontal())
+                    .width(FADE)
+                    .height(Length::Fill)
+                    .style(move |_: &_| container::Style::default().background(fade)),
+            )
+            .align_right(Length::Fill),
+        ];
+        let whole = match &place {
+            Some(p) => format!("{name} · {p}"),
+            None => name.clone(),
+        };
+        tooltip(
+            faded,
+            container(text(whole).size(12).shaping(Shaping::Advanced))
+                .max_width(420)
+                .padding([6, 10])
+                .style(style::tooltip),
+            tooltip::Position::Bottom,
         )
-        .align_right(Length::Fill),
-    ]
-    .into()
+        .gap(4)
+        .into()
+    });
+    container(line).width(Length::Fill).height(30).into()
 }
 
 impl Gui {
     /// The top of the chat: name, server (or a thread's channel), buttons.
     pub(super) fn channel_header(&self, channel_id: &str) -> Element<'_, Message> {
-        let topic = match self.store.guild_of(channel_id) {
-            Some(g) => g.name().to_string(),
-            None => t("Direct messages", "Messaggi diretti").to_string(),
-        };
-        let topic: Element<'_, Message> = match self.store.thread(channel_id) {
-            Some(thread) => self.thread_header(thread),
-            None => text(topic)
-                .size(13)
-                .color(pal::muted())
-                .shaping(Shaping::Advanced)
-                .into(),
-        };
-        let name = text(self.store.channel_label(channel_id))
-            .font(BOLD)
-            .shaping(Shaping::Advanced)
-            .wrapping(text::Wrapping::None);
-        // The name gives way, never the buttons: a long one fades out before
-        // them (the bar on top has it whole).
-        let title: Element<'_, Message> = if self.store.thread(channel_id).is_some() {
-            row![faded(name), topic]
-                .spacing(12)
+        let name = self.store.channel_label(channel_id);
+        // The name gives way, never the buttons.
+        let title: Element<'_, Message> = if let Some(thread) = self.store.thread(channel_id) {
+            row![title_line(name, None), self.thread_header(thread)]
+                .spacing(GAP)
                 .align_y(Vertical::Center)
                 .into()
         } else {
-            faded(row![name, topic].spacing(12).align_y(Vertical::Center))
+            let place = self.store.guild_of(channel_id).map_or_else(
+                || t("Direct messages", "Messaggi diretti").to_string(),
+                |g| g.name().to_string(),
+            );
+            title_line(name, Some(place))
         };
         let mut header_row = row![container(title).width(Length::Fill).clip(true)]
-            .spacing(12)
+            .spacing(GAP)
             .align_y(Vertical::Center);
         if self.can_see_pins(channel_id) {
             header_row = header_row.push(voice::control_button(
