@@ -1877,6 +1877,7 @@ impl Gui {
         } else {
             0
         };
+        self.store.want_member_list(&guild, &channel);
         let want = (guild.clone(), channel.clone(), pages);
         if self.member_list_sub.as_ref() == Some(&want) {
             return Task::none();

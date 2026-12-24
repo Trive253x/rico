@@ -12,6 +12,7 @@
 use serde::Deserialize;
 
 use super::models::{GuildMember, User};
+use crate::permissions::{Overwrite, VIEW_CHANNEL};
 
 /// Rows asked per range (Discord's own unit).
 pub const PAGE: usize = 100;
@@ -200,11 +201,11 @@ pub enum Row {
     Unknown,
 }
 
-/// The list of one server, for the channel we subscribed to.
+/// A list of a server: that of the channels with the same visibility.
 #[derive(Debug, Clone, Default)]
 pub struct MemberList {
     pub guild_id: String,
-    /// The list ID Discord gave (empty until the first event).
+    /// Its ID, see [`list_id`].
     pub id: String,
     pub member_count: u64,
     pub online_count: u64,
@@ -212,9 +213,10 @@ pub struct MemberList {
 }
 
 impl MemberList {
-    pub fn new(guild_id: &str) -> Self {
+    pub fn new(guild_id: &str, id: &str) -> Self {
         Self {
             guild_id: guild_id.to_string(),
+            id: id.to_string(),
             ..Default::default()
         }
     }
@@ -222,18 +224,8 @@ impl MemberList {
     /// Applies an event; the members it carries are given to `remember`
     /// (user, server profile) so names and avatars are known everywhere.
     pub fn apply(&mut self, u: MemberListUpdate, mut remember: impl FnMut(User, GuildMember)) {
-        if u.guild_id != self.guild_id {
+        if u.guild_id != self.guild_id || u.id != self.id {
             return;
-        }
-        if self.id != u.id {
-            // Another list (another channel, or the visibility changed)
-            // always starts with a sync. Anything else is a late change to
-            // the list we left: it must not wipe the one on screen.
-            if !u.ops.iter().any(|op| matches!(op, ListOp::Sync { .. })) {
-                return;
-            }
-            self.id = u.id;
-            self.rows.clear();
         }
         self.member_count = u.member_count;
         self.online_count = u.online_count;
@@ -320,6 +312,55 @@ impl MemberList {
     }
 }
 
+/// The ID of a channel's list, as Discord computes it: `everyone` if
+/// `@everyone` sees the channel, otherwise a hash of who is let in or kept
+/// out, so channels with the same visibility share a list.
+pub fn list_id(everyone_sees: bool, overwrites: &[Overwrite]) -> String {
+    if everyone_sees {
+        return "everyone".into();
+    }
+    let mut who: Vec<String> = overwrites
+        .iter()
+        .filter_map(|o| {
+            if o.allow & VIEW_CHANNEL != 0 {
+                Some(format!("allow:{}", o.id))
+            } else if o.deny & VIEW_CHANNEL != 0 {
+                Some(format!("deny:{}", o.id))
+            } else {
+                None
+            }
+        })
+        .collect();
+    who.sort_unstable();
+    murmur3(who.join(",").as_bytes()).to_string()
+}
+
+/// `MurmurHash3`, 32 bits, seed 0 (only to match Discord's IDs).
+fn murmur3(data: &[u8]) -> u32 {
+    let mix = |k: u32| {
+        k.wrapping_mul(0xcc9e_2d51)
+            .rotate_left(15)
+            .wrapping_mul(0x1b87_3593)
+    };
+    let mut h = 0u32;
+    let (chunks, rest) = data.as_chunks::<4>();
+    for c in chunks {
+        h ^= mix(u32::from_le_bytes(*c));
+        h = h.rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64);
+    }
+    if !rest.is_empty() {
+        let k = rest.iter().rev().fold(0u32, |k, b| (k << 8) | u32::from(*b));
+        h ^= mix(k);
+    }
+    // Only the length modulo 2^32 counts.
+    #[allow(clippy::cast_possible_truncation)]
+    let len = data.len() as u32;
+    h ^= len;
+    h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b);
+    h = (h ^ (h >> 13)).wrapping_mul(0xc2b2_ae35);
+    h ^ (h >> 16)
+}
+
 /// Ranges to ask for the first `pages` pages: `[[0, 99], [100, 199], …]`.
 pub fn ranges(pages: usize) -> Vec<[usize; 2]> {
     (0..pages.clamp(1, MAX_PAGES))
@@ -350,7 +391,7 @@ mod tests {
 
     #[test]
     fn sync_insert_update_delete() {
-        let mut list = MemberList::new("100");
+        let mut list = MemberList::new("100", "everyone");
         let mut seen = Vec::new();
         list.apply(
             update(serde_json::json!([{"op": "SYNC", "range": [0, 99], "items": [
@@ -440,7 +481,7 @@ mod tests {
 
     #[test]
     fn hostile_indexes_never_panic_nor_grow_the_list() {
-        let mut list = MemberList::new("100");
+        let mut list = MemberList::new("100", "everyone");
         list.apply(
             update(serde_json::json!([
                 {"op": "UPDATE", "index": 50, "item": member("901", "online")},
@@ -461,31 +502,33 @@ mod tests {
     }
 
     #[test]
-    fn a_new_list_starts_again() {
-        let mut list = MemberList::new("100");
+    fn another_list_is_not_touched() {
+        let mut list = MemberList::new("100", "everyone");
         list.apply(
-            update(serde_json::json!([{"op": "SYNC", "range": [0, 1], "items": [member("901", "online"), member("902", "online")]}])),
+            update(serde_json::json!([{"op": "SYNC", "range": [0, 0], "items": [member("901", "online")]}])),
             |_, _| {},
         );
-        let mut u =
-            update(serde_json::json!([{"op": "SYNC", "range": [0, 0], "items": [member("905", "online")]}]));
-        u.id = "123456".into();
-        list.apply(u, |_, _| {});
-        assert_eq!(list.rows.len(), 1);
-        // Late changes to the list we left (a big server sends many): the
-        // one on screen stays, counts included.
-        for op in [
-            serde_json::json!({"op": "INVALIDATE", "range": [0, 99]}),
-            serde_json::json!({"op": "UPDATE", "index": 0, "item": member("901", "idle")}),
-            serde_json::json!({"op": "DELETE", "index": 0}),
-        ] {
-            let mut late = update(serde_json::json!([op]));
-            late.member_count = 77;
-            list.apply(late, |_, _| panic!("not this list"));
-        }
-        assert_eq!((list.id.as_str(), list.member_count), ("123456", 3));
-        assert_eq!(list.known().count(), 1, "wiped by the list we left");
+        let mut other = update(serde_json::json!([{"op": "INVALIDATE", "range": [0, 99]}]));
+        other.id = "123456".into();
+        list.apply(other, |_, _| panic!("not this list"));
+        assert_eq!(list.known().count(), 1);
         assert_eq!(ranges(2), vec![[0, 99], [100, 199]]);
         assert_eq!(ranges(99).len(), MAX_PAGES);
+    }
+
+    #[test]
+    fn ids_of_the_lists() {
+        // Reference values of MurmurHash3 x86 32, seed 0.
+        assert_eq!(murmur3(b""), 0);
+        assert_eq!(murmur3(b"test"), 0xba6b_d213);
+        assert_eq!(murmur3(b"Hello, world!"), 0xc036_3e43);
+        let who: Vec<Overwrite> = serde_json::from_value(serde_json::json!([
+            {"id": "7", "type": 0, "allow": "1024", "deny": "0"},
+            {"id": "100", "type": 0, "allow": "0", "deny": "1024"},
+            {"id": "9", "type": 0, "allow": "2048", "deny": "0"}
+        ]))
+        .unwrap();
+        assert_eq!(list_id(true, &who), "everyone");
+        assert_eq!(list_id(false, &who), murmur3(b"allow:7,deny:100").to_string());
     }
 }

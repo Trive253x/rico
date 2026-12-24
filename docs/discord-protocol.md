@@ -86,9 +86,14 @@ Discord.
 members (`{"member": {user, roles, nick, avatar, presence: {status}}}`).
 Ops: `SYNC` (range + items), `INSERT`/`UPDATE` (index + item), `DELETE`
 (index), `INVALIDATE` (range). Indexes are checked and the list is kept to
-500 rows (`discord/member_list.rs`); a new `id` starts it
-again, but only with a `SYNC`: other changes with another `id` are late ones
-to the list we left, and are ignored.
+500 rows (`discord/member_list.rs`).
+A list already asked goes on being updated while another channel of the
+server is open, and is **not** sent again (no `SYNC`) on going back to it:
+Rico keeps the lists of a server (at most 8 besides the one shown,
+`store/member_lists.rs`). The one of the open channel is found by its `id`:
+`everyone` if `@everyone` sees the channel, otherwise MurmurHash3 (32 bits,
+seed 0) of the sorted `allow:<id>`/`deny:<id>` of the overwrites on
+`VIEW_CHANNEL`, joined by commas.
 With `capabilities: 0` the READY servers arrive complete (channels, emojis,
 voice states).
 

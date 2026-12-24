@@ -40,9 +40,10 @@ brackets are pull requests.
 - A long channel or thread name fades out before the buttons of the header,
   which always stay in their place (a long thread name used to push the
   pins and members buttons out of sight); under the mouse it shows whole.
-- **Member list of big servers**: going from a channel to another could leave
-  "No members to show". A late change to the list of the channel left wiped
-  the new one; now only a sync starts another list.
+- **Member list of big servers**: going from a channel to another and back
+  could leave "No members to show". A late change to the list of the channel
+  left wiped the new one, and Discord does not send again a list it is still
+  updating: now Rico keeps them, and shows the open channel's.
 - Webcams tried on Discord by the owner: they work (README).
 - Dependencies updated, the part of Dependabot's pull request #124 that
   needs no change to the code (all 27 updates together do not build):

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use crate::discord::folders::{GuildFolders, SettingsSnapshot, StatusSettings};
-use crate::discord::member_list::{MemberList, MemberListUpdate};
+use crate::discord::member_list::MemberList;
 use crate::discord::models::{
     cmp_snowflake, kind, Channel, Emoji, Guild, GuildEmoji, GuildEmojisUpdate, GuildMember,
     GuildMemberUpdate, GuildMembersChunk, Message, MessageDelete, MessageUpdate, Reaction, ReactionEvent,
@@ -18,6 +18,7 @@ use crate::discord::rest::HISTORY_PAGE;
 use crate::permissions::{self, Base};
 
 mod friends;
+mod member_lists;
 mod mentions;
 mod reads;
 mod threads;
@@ -78,8 +79,12 @@ pub struct Store {
     pub streaming: HashSet<String>,
     /// Microphone and sound of who is in a voice channel.
     pub voice_status: HashMap<String, VoiceFlags>,
-    /// Member list on the right, per server (only the channel we asked).
+    /// Member list on the right, per server (of the channel we asked).
     pub member_lists: HashMap<String, MemberList>,
+    /// The lists of its other channels, see `store/member_lists.rs`.
+    kept_lists: HashMap<String, Vec<MemberList>>,
+    /// The list of the open channel: (server, list ID).
+    wanted_list: Option<(String, String)>,
     /// Server profiles we know: (server, user) → nickname, avatar, roles.
     pub members: HashMap<(String, String), GuildMember>,
     /// Server folders from the account settings (`None` until they arrive:
@@ -241,6 +246,8 @@ impl Store {
         self.streaming.clear();
         self.voice_status.clear();
         self.member_lists.clear();
+        self.kept_lists.clear();
+        self.wanted_list = None;
         self.members.clear();
         // Our own member in each server comes aligned with `guilds`.
         for (g, members) in r.guilds.iter().zip(r.merged_members) {
@@ -844,37 +851,7 @@ impl Store {
         self.streaming.retain(|u| voice.contains_key(u));
         self.voice_status.retain(|u, _| voice.contains_key(u));
         self.members.retain(|(g, _), _| g != guild_id);
-        self.member_lists.remove(guild_id);
-    }
-
-    /// Rows of a member list from the gateway: only for a server we know.
-    pub fn apply_member_list(&mut self, u: MemberListUpdate) {
-        let guild_id = u.guild_id.clone();
-        if self.guild(&guild_id).is_none() {
-            return;
-        }
-        let mut list = self
-            .member_lists
-            .remove(&guild_id)
-            .unwrap_or_else(|| MemberList::new(&guild_id));
-        // Kinds of change only, never who is in the list.
-        let kinds: Vec<_> = u
-            .ops
-            .iter()
-            .map(crate::discord::member_list::ListOp::kind)
-            .collect();
-        let (shown, arrived) = (list.id.clone(), u.id.clone());
-        let mut seen = Vec::new();
-        list.apply(u, |user, member| seen.push((user, member)));
-        tracing::debug!(
-            "member list: shown {shown:?}, arrived {arrived:?} {kinds:?}, {} rows",
-            list.known().count()
-        );
-        for (user, member) in seen {
-            self.users.insert(user.id.clone(), user);
-            self.remember_member(&guild_id, member);
-        }
-        self.member_lists.insert(guild_id, list);
+        self.forget_member_lists(guild_id);
     }
 
     /// What we may do to `user_id` in a server, from our permissions and
@@ -1022,7 +999,7 @@ impl Store {
                 online.push(row);
             }
         }
-        let mut list = MemberList::new(guild_id);
+        let mut list = MemberList::new(guild_id, "everyone");
         list.id = "everyone".into();
         list.member_count = (online.len() + offline.len()) as u64;
         list.online_count = online.len() as u64;
