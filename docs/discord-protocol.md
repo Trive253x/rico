@@ -86,7 +86,9 @@ Discord.
 members (`{"member": {user, roles, nick, avatar, presence: {status}}}`).
 Ops: `SYNC` (range + items), `INSERT`/`UPDATE` (index + item), `DELETE`
 (index), `INVALIDATE` (range). Indexes are checked and the list is kept to
-500 rows (`discord/member_list.rs`); a new `id` starts it again.
+500 rows (`discord/member_list.rs`); a new `id` starts it
+again, but only with a `SYNC`: other changes with another `id` are late ones
+to the list we left, and are ignored.
 With `capabilities: 0` the READY servers arrive complete (channels, emojis,
 voice states).
 

@@ -2423,6 +2423,43 @@ fn search_results_are_checked() {
 }
 
 #[test]
+fn a_long_thread_name_leaves_room_for_the_buttons() {
+    use iced::advanced::{layout, renderer::Headless, widget::Tree};
+    let renderer = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            16.0.into(),
+            Some("tiny-skia"),
+        ))
+        .expect("software renderer");
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenThread("60003".into()));
+    // Where the buttons on the right (the last four) are, in a 700 px chat.
+    let buttons = |gui: &Gui| -> Vec<(f32, f32)> {
+        let mut header = gui.channel_header("60003");
+        let mut tree = Tree::new(&header);
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(700.0, 44.0));
+        let node = header.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        let row = &node.children()[0];
+        let n = row.children().len();
+        assert_eq!(n, 5, "title and four buttons");
+        row.children()[1..]
+            .iter()
+            .map(|b| (row.bounds().x + b.bounds().x, b.bounds().width))
+            .collect()
+    };
+    let short = buttons(&gui);
+    let mut thread = gui.store.thread("60003").unwrap().clone();
+    thread.name = Some("a very long name ".repeat(6));
+    gui.store.upsert_thread(thread, "100");
+    let long = buttons(&gui);
+    assert_eq!(short, long, "the name moves the buttons");
+    assert!(long.iter().all(|(x, w)| *w >= 30.0 && x + w <= 700.0), "{long:?}");
+}
+
+#[test]
 fn threads_in_the_demo() {
     let mut gui = demo();
     let _ = gui.update(Message::OpenChannel("1001".into()));

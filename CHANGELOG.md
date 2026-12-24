@@ -37,6 +37,12 @@ brackets are pull requests.
   the ones around it. While looking at old messages a bar says so, with a
   button back to the latest; writing a message goes back by itself, and
   nothing is marked as read in the meantime.
+- A long channel or thread name fades out before the buttons of the header,
+  which always stay in their place (a long thread name used to push the
+  pins and members buttons out of sight).
+- **Member list of big servers**: going from a channel to another could leave
+  "No members to show". A late change to the list of the channel left wiped
+  the new one; now only a sync starts another list.
 - Webcams tried on Discord by the owner: they work (README).
 - Dependencies updated, the part of Dependabot's pull request #124 that
   needs no change to the code (all 27 updates together do not build):

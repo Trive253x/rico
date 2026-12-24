@@ -71,6 +71,20 @@ pub enum ListOp {
     Unknown,
 }
 
+impl ListOp {
+    /// Its kind, for the log.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Sync { .. } => "sync",
+            Self::Insert { .. } => "insert",
+            Self::Update { .. } => "update",
+            Self::Delete { .. } => "delete",
+            Self::Invalidate { .. } => "invalidate",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// A row as it arrives: a group header or a member.
 #[derive(Debug, Clone, Deserialize)]
 pub struct RawItem {
@@ -212,8 +226,12 @@ impl MemberList {
             return;
         }
         if self.id != u.id {
-            // Another list (another channel, or the visibility changed):
-            // start again.
+            // Another list (another channel, or the visibility changed)
+            // always starts with a sync. Anything else is a late change to
+            // the list we left: it must not wipe the one on screen.
+            if !u.ops.iter().any(|op| matches!(op, ListOp::Sync { .. })) {
+                return;
+            }
             self.id = u.id;
             self.rows.clear();
         }
@@ -454,6 +472,19 @@ mod tests {
         u.id = "123456".into();
         list.apply(u, |_, _| {});
         assert_eq!(list.rows.len(), 1);
+        // Late changes to the list we left (a big server sends many): the
+        // one on screen stays, counts included.
+        for op in [
+            serde_json::json!({"op": "INVALIDATE", "range": [0, 99]}),
+            serde_json::json!({"op": "UPDATE", "index": 0, "item": member("901", "idle")}),
+            serde_json::json!({"op": "DELETE", "index": 0}),
+        ] {
+            let mut late = update(serde_json::json!([op]));
+            late.member_count = 77;
+            list.apply(late, |_, _| panic!("not this list"));
+        }
+        assert_eq!((list.id.as_str(), list.member_count), ("123456", 3));
+        assert_eq!(list.known().count(), 1, "wiped by the list we left");
         assert_eq!(ranges(2), vec![[0, 99], [100, 199]]);
         assert_eq!(ranges(99).len(), MAX_PAGES);
     }

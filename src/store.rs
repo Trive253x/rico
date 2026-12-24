@@ -857,8 +857,19 @@ impl Store {
             .member_lists
             .remove(&guild_id)
             .unwrap_or_else(|| MemberList::new(&guild_id));
+        // Kinds of change only, never who is in the list.
+        let kinds: Vec<_> = u
+            .ops
+            .iter()
+            .map(crate::discord::member_list::ListOp::kind)
+            .collect();
+        let (shown, arrived) = (list.id.clone(), u.id.clone());
         let mut seen = Vec::new();
         list.apply(u, |user, member| seen.push((user, member)));
+        tracing::debug!(
+            "member list: shown {shown:?}, arrived {arrived:?} {kinds:?}, {} rows",
+            list.known().count()
+        );
         for (user, member) in seen {
             self.users.insert(user.id.clone(), user);
             self.remember_member(&guild_id, member);

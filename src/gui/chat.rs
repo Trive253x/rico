@@ -5,7 +5,111 @@ use crate::discord::models::{THREAD_CREATED, THREAD_STARTER};
 use iced::widget::column;
 use std::collections::HashSet;
 
+/// How long the end of a cut line takes to fade out.
+const FADE: f32 = 40.0;
+
+/// One line as wide as it can be: what does not fit fades into the
+/// background on the right, instead of being cut sharply. A line that fits
+/// looks as it is.
+fn faded<'a>(line: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    let bg = pal::bg();
+    let fade = iced::gradient::Linear::new(iced::Degrees(90.0))
+        .add_stop(0.0, iced::Color { a: 0.0, ..bg })
+        .add_stop(1.0, bg);
+    stack![
+        container(line).width(Length::Fill).clip(true),
+        container(
+            container(space::horizontal())
+                .width(FADE)
+                .height(Length::Fill)
+                .style(move |_: &_| container::Style::default().background(fade)),
+        )
+        .align_right(Length::Fill),
+    ]
+    .into()
+}
+
 impl Gui {
+    /// The top of the chat: name, server (or a thread's channel), buttons.
+    pub(super) fn channel_header(&self, channel_id: &str) -> Element<'_, Message> {
+        let topic = match self.store.guild_of(channel_id) {
+            Some(g) => g.name().to_string(),
+            None => t("Direct messages", "Messaggi diretti").to_string(),
+        };
+        let topic: Element<'_, Message> = match self.store.thread(channel_id) {
+            Some(thread) => self.thread_header(thread),
+            None => text(topic)
+                .size(13)
+                .color(pal::muted())
+                .shaping(Shaping::Advanced)
+                .into(),
+        };
+        let name = text(self.store.channel_label(channel_id))
+            .font(BOLD)
+            .shaping(Shaping::Advanced)
+            .wrapping(text::Wrapping::None);
+        // The name gives way, never the buttons: a long one fades out before
+        // them (the bar on top has it whole).
+        let title: Element<'_, Message> = if self.store.thread(channel_id).is_some() {
+            row![faded(name), topic]
+                .spacing(12)
+                .align_y(Vertical::Center)
+                .into()
+        } else {
+            faded(row![name, topic].spacing(12).align_y(Vertical::Center))
+        };
+        let mut header_row = row![container(title).width(Length::Fill).clip(true)]
+            .spacing(12)
+            .align_y(Vertical::Center);
+        if self.can_see_pins(channel_id) {
+            header_row = header_row.push(voice::control_button(
+                &icons::SEARCH,
+                style::Control::On,
+                t("Search messages (Ctrl+F)", "Cerca nei messaggi (Ctrl+F)").into(),
+                Some(Message::ToggleSearch),
+                30.0,
+            ));
+            if self.store.channel_guild.contains_key(channel_id) {
+                header_row = header_row.push(voice::control_button(
+                    &icons::THREADS,
+                    style::Control::On,
+                    t("Threads", "Thread").into(),
+                    Some(Message::ToggleThreads),
+                    30.0,
+                ));
+            }
+            header_row = header_row.push(voice::control_button(
+                &icons::PIN,
+                style::Control::On,
+                t("Pinned messages", "Messaggi fissati").into(),
+                Some(Message::TogglePins),
+                30.0,
+            ));
+        }
+        // In a server: the button that shows or hides its members.
+        if self.store.channel_guild.contains_key(channel_id) {
+            let shown = self.settings.member_list;
+            header_row = header_row.push(voice::control_button(
+                &icons::PEOPLE,
+                style::Control::On,
+                if shown {
+                    t("Hide the member list", "Nascondi l'elenco dei membri")
+                } else {
+                    t("Show the member list", "Mostra l'elenco dei membri")
+                }
+                .into(),
+                Some(Message::ToggleMemberList),
+                30.0,
+            ));
+        }
+        container(header_row)
+            .padding([0, 16])
+            .height(44)
+            .width(Length::Fill)
+            .align_y(Vertical::Center)
+            .into()
+    }
+
     pub(super) fn chat(&self) -> Element<'_, Message> {
         if self.friends.open && self.guild.is_none() && self.store.current.is_none() {
             return friends::view(&self.friends, &self.store, &self.small_images);
@@ -32,73 +136,7 @@ impl Gui {
             .into();
         };
 
-        let topic = match self.store.guild_of(&channel_id) {
-            Some(g) => g.name().to_string(),
-            None => t("Direct messages", "Messaggi diretti").to_string(),
-        };
-        let topic: Element<'_, Message> = match self.store.thread(&channel_id) {
-            Some(thread) => self.thread_header(thread),
-            None => text(topic)
-                .size(13)
-                .color(pal::muted())
-                .shaping(Shaping::Advanced)
-                .into(),
-        };
-        let mut header_row = row![
-            text(self.store.channel_label(&channel_id))
-                .font(BOLD)
-                .shaping(Shaping::Advanced),
-            topic,
-        ]
-        .spacing(12)
-        .align_y(Vertical::Center);
-        header_row = header_row.push(space::horizontal());
-        if self.can_see_pins(&channel_id) {
-            header_row = header_row.push(voice::control_button(
-                &icons::SEARCH,
-                style::Control::On,
-                t("Search messages (Ctrl+F)", "Cerca nei messaggi (Ctrl+F)").into(),
-                Some(Message::ToggleSearch),
-                30.0,
-            ));
-            if self.store.channel_guild.contains_key(&channel_id) {
-                header_row = header_row.push(voice::control_button(
-                    &icons::THREADS,
-                    style::Control::On,
-                    t("Threads", "Thread").into(),
-                    Some(Message::ToggleThreads),
-                    30.0,
-                ));
-            }
-            header_row = header_row.push(voice::control_button(
-                &icons::PIN,
-                style::Control::On,
-                t("Pinned messages", "Messaggi fissati").into(),
-                Some(Message::TogglePins),
-                30.0,
-            ));
-        }
-        // In a server: the button that shows or hides its members.
-        if self.store.channel_guild.contains_key(&channel_id) {
-            let shown = self.settings.member_list;
-            header_row = header_row.push(voice::control_button(
-                &icons::PEOPLE,
-                style::Control::On,
-                if shown {
-                    t("Hide the member list", "Nascondi l'elenco dei membri")
-                } else {
-                    t("Show the member list", "Mostra l'elenco dei membri")
-                }
-                .into(),
-                Some(Message::ToggleMemberList),
-                30.0,
-            ));
-        }
-        let header = container(header_row)
-            .padding([0, 16])
-            .height(44)
-            .width(Length::Fill)
-            .align_y(Vertical::Center);
+        let header = self.channel_header(&channel_id);
 
         let body: Element<'_, Message> = match self.store.messages.get(&channel_id) {
             Some(list) if !list.is_empty() => scrollable(self.message_list(list))

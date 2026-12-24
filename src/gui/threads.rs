@@ -168,10 +168,19 @@ impl Gui {
     pub(super) fn thread_header<'a>(&self, t: &Channel) -> Element<'a, Message> {
         let parent = t.parent_id.clone().unwrap_or_default();
         let label = tf!("in {}", "in {}", self.store.channel_label(&parent));
-        let mut line = row![button(text(label).size(13).shaping(Shaping::Advanced))
+        let mut line = row![container(
+            button(
+                text(label)
+                    .size(13)
+                    .shaping(Shaping::Advanced)
+                    .wrapping(text::Wrapping::None),
+            )
             .padding([2, 4])
             .style(name_link)
-            .on_press(Message::OpenThread(parent))]
+            .on_press(Message::OpenThread(parent))
+        )
+        .max_width(240)
+        .clip(true)]
         .spacing(8)
         .align_y(Vertical::Center);
         if let Some(s) = state(t) {
@@ -184,7 +193,7 @@ impl Gui {
                 t_("Join", "Entra")
             };
             line = line.push(
-                button(text(label).size(12))
+                button(text(label).size(12).wrapping(text::Wrapping::None))
                     .padding([3, 9])
                     .style(ghost)
                     .on_press(Message::SetThreadJoined(t.id.clone(), !t.joined)),
