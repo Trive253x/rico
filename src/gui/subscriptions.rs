@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// Esc sends this message. A macro because iced wants a function here, not
+/// something that holds a value.
+macro_rules! on_escape {
+    ($message:expr) => {
+        event::listen_with(|event, _status, _window| match event {
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            }) => Some($message),
+            _ => None,
+        })
+    };
+}
+
 impl Gui {
     pub(super) fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
@@ -42,13 +56,7 @@ impl Gui {
             && self.settings_panel.is_none()
             && !self.popup_open()
         {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseCall),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseCall));
         }
         // The `@` list: the arrows move in it, Tab chooses, Esc closes it
         // (Enter chooses through the message box).
@@ -83,22 +91,10 @@ impl Gui {
             );
         }
         if self.folder_editor.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseFolderEditor),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseFolderEditor));
         }
         if self.golive_picker.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseGoLive),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseGoLive));
         }
         // Our stream's connection: to the local test server in the demo.
         if let Some(g) = &self.golive {
@@ -120,77 +116,23 @@ impl Gui {
         }
         // Ctrl+, opens the settings; Esc closes them (and the menus).
         if self.message_menu.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseMessageMenu),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseMessageMenu));
         } else if self.mod_popup.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseModPopup),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseModPopup));
         } else if self.server_menu.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseServerMenu),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseServerMenu));
         } else if self.link_prompt.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::ConfirmLink(false)),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::ConfirmLink(false)));
         } else if self.noise_notice {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::NoiseNotice(None)),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::NoiseNotice(None)));
         } else if self.verification.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseVerification),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseVerification));
         } else if self.user_menu.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseUserMenu),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseUserMenu));
         } else if self.status_menu.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseStatusMenu),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseStatusMenu));
         } else if self.settings_panel.as_ref().is_some_and(|p| !p.choosing_key) {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseSettings),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseSettings));
         } else if self.screen == Screen::Main {
             subs.push(event::listen_with(|event, _status, _window| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -260,13 +202,7 @@ impl Gui {
         }
         // Esc closes the stream preview.
         if self.stream_view.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseStreamPreview),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseStreamPreview));
         }
         if self.screen == Screen::Main && self.store.current.is_some() && !self.popup_open() {
             subs.push(event::listen_with(|event, _status, _window| match event {
@@ -280,60 +216,18 @@ impl Gui {
                 _ => None,
             }));
         }
-        if self.threads_shown() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseThreads),
-                _ => None,
-            }));
-        }
-        if self.search_shown() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseSearch),
-                _ => None,
-            }));
-        }
-        if self.pins_shown().is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::ClosePins),
-                _ => None,
-            }));
+        if self.panel_shown().is_some() {
+            subs.push(on_escape!(Message::ClosePanel));
         }
         if self.role_view.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseRole),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseRole));
         }
         if self.profile.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseProfile),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseProfile));
         }
         // Esc closes the full-screen view (even if the text field has focus).
         if self.viewer.is_some() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::CloseViewer),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::CloseViewer));
         }
         // Voice connection: in the demo towards the local fake server.
         if let Some(v) = self.voice.as_ref().filter(|v| v.is_live()) {
@@ -376,13 +270,7 @@ impl Gui {
             && self.stream_view.is_none()
             && self.folder_editor.is_none()
         {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::ComposerEscape),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::ComposerEscape));
         }
         // Files dropped on the window go with the next message (only after
         // the user presses Send).
@@ -394,13 +282,7 @@ impl Gui {
         }
         // Esc also closes the emoji and GIF picker.
         if self.picker.is_some() && self.viewer.is_none() {
-            subs.push(event::listen_with(|event, _status, _window| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::ClosePicker),
-                _ => None,
-            }));
+            subs.push(on_escape!(Message::ClosePicker));
         }
         // Only needed to make "is typing…" disappear when it expires.
         if self.store.has_typing() {

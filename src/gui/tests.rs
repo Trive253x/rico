@@ -2243,14 +2243,14 @@ fn pinned_messages_in_the_demo() {
     let mut gui = demo();
     let _ = gui.update(Message::OpenChannel("1001".into()));
     let _ = gui.update(Message::TogglePins);
-    assert_eq!(gui.pins_shown(), Some("1001"));
+    assert_eq!(gui.panel_shown(), Some(Panel::Pins));
     assert_eq!(gui.pins.rows.len(), 3);
     assert!(gui.popup_open());
     let _ = gui.view();
 
     // A pin among the loaded messages: the list stays.
     let _ = gui.update(Message::OpenPin("60003".into()));
-    assert!(gui.pins_shown().is_none());
+    assert!(gui.panel_shown().is_none());
     assert_eq!(gui.highlight.as_deref(), Some("60003"));
     assert!(!gui.store.is_detached("1001"));
 
@@ -2280,10 +2280,32 @@ fn pinned_messages_in_the_demo() {
     gui.pins.forget("60003");
     assert_eq!(gui.pins.rows.len(), 2);
     let _ = gui.update(Message::OpenChannel("1003".into()));
-    assert!(gui.pins_shown().is_none());
+    assert!(gui.panel_shown().is_none());
     let _ = gui.update(Message::TogglePins);
-    assert!(gui.pins.rows.is_empty() && gui.pins_shown().is_some());
+    assert!(gui.pins.rows.is_empty() && gui.panel_shown() == Some(Panel::Pins));
     let _ = gui.view();
+}
+
+#[test]
+fn one_panel_at_a_time() {
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    for (toggle, panel) in [
+        (Message::TogglePins, Panel::Pins),
+        (Message::ToggleSearch, Panel::Search),
+        (Message::ToggleThreads, Panel::Threads),
+        (Message::TogglePins, Panel::Pins),
+    ] {
+        let _ = gui.update(toggle);
+        assert_eq!(gui.panel_shown(), Some(panel));
+        let _ = gui.view();
+    }
+    // Its own button closes it, and so does Esc.
+    let _ = gui.update(Message::TogglePins);
+    assert!(gui.panel_shown().is_none());
+    let _ = gui.update(Message::ToggleThreads);
+    let _ = gui.update(Message::ClosePanel);
+    assert!(gui.panel_shown().is_none() && !gui.popup_open());
 }
 
 #[test]
@@ -2292,7 +2314,7 @@ fn no_pins_without_the_permission() {
     // Hidden from us: neither the panel nor the request.
     gui.store.current = Some("1005".into());
     let _ = gui.update(Message::TogglePins);
-    assert!(!gui.pins.open && gui.pins_shown().is_none());
+    assert!(gui.panel.is_none() && gui.panel_shown().is_none());
 }
 
 #[test]
@@ -2326,7 +2348,7 @@ fn search_in_the_demo() {
     let mut gui = demo();
     let _ = gui.update(Message::OpenChannel("1001".into()));
     let _ = gui.update(Message::ToggleSearch);
-    assert!(gui.search_shown() && gui.popup_open());
+    assert!(gui.panel_shown() == Some(Panel::Search) && gui.popup_open());
     // Typing asks nothing; Enter searches the whole server.
     let _ = gui.update(Message::SearchInput("GATEWAY".into()));
     assert!(gui.search.rows.is_empty());
@@ -2345,7 +2367,7 @@ fn search_in_the_demo() {
         channel_id: "1003".into(),
         message_id: "61001".into(),
     });
-    assert!(!gui.search_shown());
+    assert!(gui.panel_shown().is_none());
     assert_eq!(gui.store.current.as_deref(), Some("1003"));
     assert_eq!(gui.highlight.as_deref(), Some("61001"));
     // Opened again, the results are still there; a deleted one goes away.
@@ -2416,10 +2438,10 @@ fn search_results_are_checked() {
     });
     assert_eq!(gui.store.current.as_deref(), Some("1001"));
     // Where we cannot read there is no search.
-    let _ = gui.update(Message::CloseSearch);
+    let _ = gui.update(Message::ClosePanel);
     gui.store.current = Some("1005".into());
     let _ = gui.update(Message::ToggleSearch);
-    assert!(!gui.search_shown());
+    assert!(gui.panel_shown().is_none());
 }
 
 #[test]
@@ -2464,7 +2486,7 @@ fn threads_in_the_demo() {
     let mut gui = demo();
     let _ = gui.update(Message::OpenChannel("1001".into()));
     let _ = gui.update(Message::ToggleThreads);
-    assert!(gui.threads_shown() && gui.popup_open());
+    assert!(gui.panel_shown() == Some(Panel::Threads) && gui.popup_open());
     let _ = gui.view();
     // The archived ones only on request.
     assert!(gui.store.thread("59001").is_none());
@@ -2474,7 +2496,7 @@ fn threads_in_the_demo() {
 
     // A thread we are not in: open, join, leave, write.
     let _ = gui.update(Message::OpenThread("60003".into()));
-    assert!(!gui.threads_shown());
+    assert!(gui.panel_shown().is_none());
     assert_eq!(gui.store.current.as_deref(), Some("60003"));
     let _ = gui.view();
     let _ = gui.update(Message::SetThreadJoined("60003".into(), true));
@@ -2487,7 +2509,7 @@ fn threads_in_the_demo() {
     assert!(gui.store.messages["1001"].iter().all(|m| m.content != "Thanks"));
     // The list is the parent channel's, also from inside.
     let _ = gui.update(Message::ToggleThreads);
-    assert!(gui.threads_shown());
+    assert_eq!(gui.panel_shown(), Some(Panel::Threads));
     let _ = gui.view();
 
     // Archived and locked: only reading, nothing to join.

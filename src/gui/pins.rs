@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use super::found::Row;
+use super::found::{ListEnd, Row};
 use super::*;
 use crate::discord::models::{Pin, PinsPage};
 use crate::store::Store;
@@ -14,9 +14,9 @@ use crate::store::Store;
 const FRESH: Duration = Duration::from_secs(60);
 /// Most pins kept (Discord allows 250 per channel).
 const MAX_PINS: usize = 250;
+
 #[derive(Debug, Default)]
 pub struct Pins {
-    pub open: bool,
     /// The channel `rows` are of.
     pub channel_id: String,
     pub rows: Vec<Row>,
@@ -53,44 +53,21 @@ impl Pins {
 }
 
 impl Gui {
-    /// We can see the pins of the channel (as Discord: they are history).
-    pub(super) fn can_see_pins(&self, channel_id: &str) -> bool {
-        self.store.can(
-            channel_id,
-            permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
-        )
-    }
-
-    /// The channel whose pins are on screen.
-    pub(super) fn pins_shown(&self) -> Option<&str> {
-        let c = self.store.current.as_deref()?;
-        (self.pins.open && self.pins.channel_id == c && self.can_see_pins(c)).then_some(c)
-    }
-
     pub(super) fn handle_pins(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TogglePins => {
-                if self.pins_shown().is_some() {
-                    self.pins.open = false;
-                    return Task::none();
-                }
-                let Some(c) = self.store.current.clone().filter(|c| self.can_see_pins(c)) else {
+                let Some(c) = self.toggle_panel(Panel::Pins) else {
                     return Task::none();
                 };
-                self.search.open = false;
-                self.threads.open = false;
                 if !self.pins.fresh(&c) {
                     self.pins = Pins {
                         channel_id: c,
                         request: self.pins.request,
                         ..Default::default()
                     };
-                    self.pins.open = true;
                     return self.fetch_pins();
                 }
-                self.pins.open = true;
             }
-            Message::ClosePins => self.pins.open = false,
             Message::MorePins if !self.pins.loading => return self.fetch_pins(),
             Message::PinsLoaded { request, result } if request == self.pins.request => {
                 self.pins.loading = false;
@@ -103,7 +80,7 @@ impl Gui {
                 }
             }
             Message::OpenPin(id) => {
-                self.pins.open = false;
+                self.panel = None;
                 return self.jump_to(id, 0);
             }
             _ => {}
@@ -132,7 +109,7 @@ impl Gui {
 
     fn fetch_pins(&mut self) -> Task<Message> {
         let channel_id = self.pins.channel_id.clone();
-        if !self.can_see_pins(&channel_id) {
+        if !self.store.can_read_history(&channel_id) {
             return Task::none();
         }
         self.pins.request += 1;
@@ -174,43 +151,27 @@ pub fn view<'a>(
             Message::OpenPin(r.message_id.clone()),
         ));
     }
-    let note = if pins.loading {
-        Some(t("Loading…", "Caricamento…").to_string())
-    } else if let Some(e) = &pins.error {
-        Some(tf!(
-            "Pinned messages unavailable: {e}",
-            "Messaggi fissati non disponibili: {e}"
-        ))
-    } else if pins.rows.is_empty() {
-        Some(
+    let end = ListEnd {
+        loading: pins.loading.then(|| t("Loading…", "Caricamento…")),
+        error: pins.error.as_ref().map(|e| {
+            tf!(
+                "Pinned messages unavailable: {e}",
+                "Messaggi fissati non disponibili: {e}"
+            )
+        }),
+        empty: pins.rows.is_empty().then(|| {
             t(
                 "No pinned messages in this channel.",
                 "Nessun messaggio fissato in questo canale.",
             )
-            .to_string(),
-        )
-    } else {
-        None
+        }),
+        more: pins
+            .next
+            .is_some()
+            .then(|| t("Show older pins", "Mostra quelli più vecchi")),
+        on_more: Message::MorePins,
     };
-    if let Some(note) = note {
-        list = list.push(
-            container(text(note).size(13).color(pal::muted()).shaping(Shaping::Advanced)).padding([6, 10]),
-        );
-    }
-    if !pins.loading && (pins.next.is_some() || pins.error.is_some()) {
-        let label = if pins.error.is_some() {
-            t("Try again", "Riprova")
-        } else {
-            t("Show older pins", "Mostra quelli più vecchi")
-        };
-        list = list.push(
-            button(text(label).size(12))
-                .on_press(Message::MorePins)
-                .padding([6, 10])
-                .style(ghost),
-        );
-    }
 
     let title = t("Pinned messages", "Messaggi fissati");
-    found::panel(title, Message::ClosePins, None, list)
+    found::panel(title, None, end.add_to(list))
 }

@@ -7,9 +7,9 @@ use std::collections::HashMap;
 
 use iced::widget::column;
 
-use super::found::Row;
+use super::found::{ListEnd, Row};
 use super::*;
-use crate::discord::models::SearchPage;
+use crate::discord::models::{MessageUpdate, SearchPage};
 use crate::discord::rest::{Has, SearchQuery, MAX_SEARCH_CHARS};
 use crate::store::Store;
 
@@ -22,7 +22,6 @@ fn input_id() -> iced::widget::Id {
 
 #[derive(Debug, Default)]
 pub struct Search {
-    pub open: bool,
     /// The server searched, or the conversation (direct messages).
     guild_id: Option<String>,
     channel_id: String,
@@ -52,15 +51,15 @@ impl Search {
         self.rows.retain(|r| r.message_id != message_id);
     }
 
-    pub fn edited(&mut self, message_id: &str, content: &str, store: &Store) {
-        if let Some(r) = self.rows.iter_mut().find(|r| r.message_id == message_id) {
-            r.edited(content, store);
+    pub fn edited(&mut self, u: &MessageUpdate, store: &Store) {
+        if let Some(r) = self.rows.iter_mut().find(|r| r.message_id == u.id) {
+            r.edited(u, store);
         }
     }
 
     /// Permissions changed: no results of channels we can no longer read.
     pub fn check_permissions(&mut self, store: &Store) {
-        self.rows.retain(|r| can_read(store, &r.channel_id));
+        self.rows.retain(|r| store.can_read_history(&r.channel_id));
     }
 
     /// The results are of the place `channel_id` is in.
@@ -72,31 +71,11 @@ impl Search {
     }
 }
 
-fn can_read(store: &Store, channel_id: &str) -> bool {
-    store.can(
-        channel_id,
-        permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
-    )
-}
-
 impl Gui {
-    pub(super) fn search_shown(&self) -> bool {
-        self.search.open
-            && self
-                .store
-                .current
-                .as_deref()
-                .is_some_and(|c| can_read(&self.store, c))
-    }
-
     pub(super) fn handle_search(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ToggleSearch => {
-                if self.search_shown() {
-                    self.search.open = false;
-                    return Task::none();
-                }
-                let Some(c) = self.store.current.clone().filter(|c| can_read(&self.store, c)) else {
+                let Some(c) = self.toggle_panel(Panel::Search) else {
                     return Task::none();
                 };
                 if !self.search.fits(&self.store, &c) {
@@ -107,15 +86,11 @@ impl Gui {
                     };
                 }
                 self.search.channel_id = c;
-                self.search.open = true;
-                self.pins.open = false;
-                self.threads.open = false;
                 return Task::batch([
                     iced::widget::operation::focus(input_id()),
                     self.request_small_images(),
                 ]);
             }
-            Message::CloseSearch => self.search.open = false,
             Message::SearchInput(s) => self.search.input = s.chars().take(MAX_SEARCH_CHARS).collect(),
             Message::SearchSubmit => return self.start_search(),
             Message::SearchOnlyChannel(only) if only != self.search.only_channel => {
@@ -145,10 +120,10 @@ impl Gui {
                 channel_id,
                 message_id,
             } => {
-                if !can_read(&self.store, &channel_id) {
+                if !self.store.can_read_history(&channel_id) {
                     return Task::none();
                 }
-                self.search.open = false;
+                self.panel = None;
                 let open = if self.store.current.as_deref() == Some(channel_id.as_str()) {
                     Task::none()
                 } else {
@@ -187,7 +162,7 @@ impl Gui {
         let Some(query) = self.search.asked.clone() else {
             return Task::none();
         };
-        if !can_read(&self.store, &query.channel_id) {
+        if !self.store.can_read_history(&query.channel_id) {
             return Task::none();
         }
         self.search.request += 1;
@@ -241,7 +216,11 @@ impl Gui {
                 self.store.channel_guild.get(&m.channel_id) == asked.guild_id.as_ref()
             };
             let known = self.search.rows.iter().any(|r| r.message_id == m.id);
-            if !here || known || self.search.rows.len() >= MAX_ROWS || !can_read(&self.store, &m.channel_id) {
+            if !here
+                || known
+                || self.search.rows.len() >= MAX_ROWS
+                || !self.store.can_read_history(&m.channel_id)
+            {
                 continue;
             }
             self.store.remember_author(m);
@@ -322,33 +301,19 @@ pub fn view<'a>(
         };
         list = list.push(found::row_view(r, store, images, open));
     }
-    let note = if s.loading {
-        Some(t("Searching…", "Ricerca…").to_string())
-    } else if let Some(e) = &s.error {
-        Some(tf!("Search failed: {e}", "Ricerca non riuscita: {e}"))
-    } else if s.asked.is_some() && s.rows.is_empty() {
-        Some(t("Nothing found.", "Nessun risultato.").to_string())
-    } else {
-        None
+    let end = ListEnd {
+        loading: s.loading.then(|| t("Searching…", "Ricerca…")),
+        error: s
+            .error
+            .as_ref()
+            .map(|e| tf!("Search failed: {e}", "Ricerca non riuscita: {e}")),
+        empty: (s.asked.is_some() && s.rows.is_empty()).then(|| t("Nothing found.", "Nessun risultato.")),
+        more: s
+            .next
+            .is_some()
+            .then(|| t("Show older results", "Mostra risultati più vecchi")),
+        on_more: Message::MoreResults,
     };
-    if let Some(note) = note {
-        list = list.push(
-            container(text(note).size(13).color(pal::muted()).shaping(Shaping::Advanced)).padding([6, 10]),
-        );
-    }
-    if !s.loading && (s.next.is_some() || s.error.is_some()) {
-        let label = if s.error.is_some() {
-            t("Try again", "Riprova")
-        } else {
-            t("Show older results", "Mostra risultati più vecchi")
-        };
-        list = list.push(
-            button(text(label).size(12))
-                .on_press(Message::MoreResults)
-                .padding([6, 10])
-                .style(ghost),
-        );
-    }
     let title = t("Search messages", "Cerca nei messaggi");
-    found::panel(title, Message::CloseSearch, Some(fixed.into()), list)
+    found::panel(title, Some(fixed.into()), end.add_to(list))
 }

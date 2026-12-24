@@ -178,7 +178,11 @@ fn draw_channels(f: &mut Frame, app: &mut App, area: Rect) {
                         format!(
                             "{}{} ",
                             // Threads under their channel.
-                            if matches!(kind, 10..=12) { "  " } else { "" },
+                            if crate::discord::models::kind::is_thread(*kind) {
+                                "  "
+                            } else {
+                                ""
+                            },
                             crate::text::channel_symbol(*kind)
                         ),
                         Style::new().fg(MUTED),

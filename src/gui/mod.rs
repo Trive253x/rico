@@ -46,6 +46,7 @@ mod watch;
 
 // Drawing helpers used by other parts of the GUI too.
 use self::chat::{custom_emoji, embed_source, media_box, no_send_permission, preview_key};
+use self::found::Panel;
 use self::images::demo_shaped;
 use self::layout::with_mentions;
 
@@ -474,9 +475,10 @@ pub enum Message {
     },
     /// From an old part of the history to the latest messages.
     BackToLatest,
+    /// The panel under the header (pins, search or threads).
+    ClosePanel,
     /// The panel with the channel's pinned messages.
     TogglePins,
-    ClosePins,
     /// The next page of pins, or the failed one again.
     MorePins,
     PinsLoaded {
@@ -485,7 +487,6 @@ pub enum Message {
     },
     /// The panel with the threads of the channel.
     ToggleThreads,
-    CloseThreads,
     /// The archived threads: asked, then the older ones.
     MoreThreads,
     ThreadsLoaded {
@@ -503,7 +504,6 @@ pub enum Message {
     },
     /// The panel to search the messages.
     ToggleSearch,
-    CloseSearch,
     SearchInput(String),
     /// Enter: Discord is asked.
     SearchSubmit,
@@ -842,6 +842,8 @@ pub struct Gui {
     profile: Option<profile::ProfileView>,
     /// Open role card (from a role mention).
     role_view: Option<role::RoleView>,
+    /// The panel open under the channel's header.
+    panel: Option<Panel>,
     /// Pinned messages of the open channel.
     pins: pins::Pins,
     /// Search in the messages.
@@ -972,6 +974,7 @@ impl Gui {
             voice_session: None,
             profile: None,
             role_view: None,
+            panel: None,
             pins: pins::Pins::default(),
             search: search::Search::default(),
             threads: threads::Threads::default(),
@@ -1213,9 +1216,7 @@ impl Gui {
             || self.golive_picker.is_some()
             || self.profile.is_some()
             || self.role_view.is_some()
-            || self.pins_shown().is_some()
-            || self.search_shown()
-            || self.threads_shown()
+            || self.panel_shown().is_some()
             || self.stream_view.is_some()
             || self.viewer.is_some()
     }
@@ -1344,15 +1345,14 @@ impl Gui {
             | Message::HoverEnd(..)
             | Message::NotificationClicked(..)
             | Message::AckDue(..)) => return self.handle_messages(m),
+            Message::ClosePanel => self.panel = None,
             m @ (Message::ToggleThreads
-            | Message::CloseThreads
             | Message::MoreThreads
             | Message::ThreadsLoaded { .. }
             | Message::OpenThread(..)
             | Message::SetThreadJoined(..)
             | Message::ThreadJoined { .. }) => return self.handle_threads(m),
             m @ (Message::ToggleSearch
-            | Message::CloseSearch
             | Message::SearchInput(..)
             | Message::SearchSubmit
             | Message::SearchOnlyChannel(..)
@@ -1361,7 +1361,6 @@ impl Gui {
             | Message::SearchLoaded { .. }
             | Message::OpenResult { .. }) => return self.handle_search(m),
             m @ (Message::TogglePins
-            | Message::ClosePins
             | Message::MorePins
             | Message::PinsLoaded { .. }
             | Message::OpenPin(..)) => return self.handle_pins(m),
@@ -1787,9 +1786,7 @@ impl Gui {
             GatewayEvent::GuildNotify(g) => self.store.set_notify_settings(*g),
             GatewayEvent::MessageUpdate(u) => {
                 self.pins.stale(&u.id);
-                if let Some(c) = &u.content {
-                    self.search.edited(&u.id, c, &self.store);
-                }
+                self.search.edited(&u, &self.store);
                 self.store.update_message(*u);
                 return self.request_previews();
             }
@@ -1900,9 +1897,7 @@ impl Gui {
         self.guild = None;
         self.friends.open = true;
         self.friends.confirm_remove = None;
-        self.pins.open = false;
-        self.search.open = false;
-        self.threads.open = false;
+        self.panel = None;
         self.hovered = None;
         self.jump = None;
         self.highlight = None;
@@ -1913,9 +1908,7 @@ impl Gui {
 
     fn open_channel(&mut self, id: String) -> Task<Message> {
         self.friends.open = false;
-        self.pins.open = false;
-        self.search.open = false;
-        self.threads.open = false;
+        self.panel = None;
         self.hovered = None;
         self.jump = None;
         self.highlight = None;
@@ -2007,14 +2000,12 @@ impl Gui {
                 panel
             ]);
         }
-        if self.screen == Screen::Main && self.threads_shown() {
-            layers = layers.push(self.threads_view());
-        }
-        if self.screen == Screen::Main && self.search_shown() {
-            layers = layers.push(search::view(&self.search, &self.store, &self.small_images));
-        }
-        if self.screen == Screen::Main && self.pins_shown().is_some() {
-            layers = layers.push(pins::view(&self.pins, &self.store, &self.small_images));
+        if let Some(p) = self.panel_shown().filter(|_| self.screen == Screen::Main) {
+            layers = layers.push(match p {
+                Panel::Pins => pins::view(&self.pins, &self.store, &self.small_images),
+                Panel::Search => search::view(&self.search, &self.store, &self.small_images),
+                Panel::Threads => self.threads_view(),
+            });
         }
         if let Some(v) = self.viewer.as_ref().filter(|_| self.screen == Screen::Main) {
             layers = layers.push(Self::view_viewer(v));

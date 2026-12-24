@@ -157,22 +157,16 @@ impl Gui {
                 }
             }
         }
-        // The authors of the search results.
-        if self.search_shown() {
-            for r in &self.search.rows {
-                let guild = self.store.channel_guild.get(&r.channel_id).map(String::as_str);
-                if let Some(url) = self.store.avatar_url(guild, &r.author_id, AVATAR_PX) {
-                    wanted.push(as_avatar(url));
-                }
-            }
-        }
-        // The authors in the panel of the pinned messages.
-        if let Some(c) = self.pins_shown() {
-            let guild = self.store.channel_guild.get(c).map(String::as_str);
-            for r in &self.pins.rows {
-                if let Some(url) = self.store.avatar_url(guild, &r.author_id, AVATAR_PX) {
-                    wanted.push(as_avatar(url));
-                }
+        // The authors in the open panel of messages.
+        let rows: &[found::Row] = match self.panel_shown() {
+            Some(found::Panel::Search) => &self.search.rows,
+            Some(found::Panel::Pins) => &self.pins.rows,
+            _ => &[],
+        };
+        for r in rows {
+            let guild = self.store.channel_guild.get(&r.channel_id).map(String::as_str);
+            if let Some(url) = self.store.avatar_url(guild, &r.author_id, AVATAR_PX) {
+                wanted.push(as_avatar(url));
             }
         }
         // The open profile.

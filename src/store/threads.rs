@@ -180,8 +180,7 @@ impl Store {
             }
         }
         self.channel_names.remove(id);
-        self.messages.remove(id);
-        self.exhausted.remove(id);
+        self.drop_history(id);
     }
 
     /// Threads from a list or a search, with those we are in.
@@ -384,6 +383,19 @@ mod tests {
         s.delete_channel(&c);
         assert!(s.guilds[0].threads.is_empty() && s.current.is_none());
         assert!(!s.channel_guild.contains_key("500"));
+    }
+
+    #[test]
+    fn deleted_while_its_messages_load() {
+        let mut s = store(0);
+        for (id, kind) in [("500", 11), ("100", 0)] {
+            assert!(s.begin_loading(id));
+            let asked = s.history_epoch(id);
+            let c = json!({"id": id, "guild_id": "10", "type": kind});
+            s.delete_channel(&serde_json::from_value(c).unwrap());
+            assert!(!s.loading.contains(id), "{id}");
+            assert_ne!(s.history_epoch(id), asked, "{id}: the answer is not wanted");
+        }
     }
 
     #[test]

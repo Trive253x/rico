@@ -1,6 +1,7 @@
 //! Threads of the open channel: the panel that lists them, joining and
 //! leaving, and the small button under a message a thread started from.
 
+use super::found::ListEnd;
 use super::*;
 use crate::discord::models::{Channel, ThreadList};
 use iced::widget::column;
@@ -10,9 +11,8 @@ const MAX_LISTED: usize = 150;
 
 #[derive(Debug, Default)]
 pub struct Threads {
-    pub open: bool,
     /// The channel whose threads are listed (never a thread).
-    channel_id: String,
+    pub channel_id: String,
     /// Archived ones asked so far, the latest archived first.
     archived: Vec<String>,
     asked: bool,
@@ -24,33 +24,18 @@ pub struct Threads {
 }
 
 impl Gui {
-    pub(super) fn threads_shown(&self) -> bool {
-        let Some(c) = self.store.current.as_deref() else {
-            return false;
-        };
-        self.threads.open && self.threads.channel_id == self.store.parent_channel(c) && self.can_see_pins(c)
-    }
-
     pub(super) fn handle_threads(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ToggleThreads => {
-                if self.threads_shown() {
-                    self.threads.open = false;
-                    return Task::none();
-                }
-                let Some(c) = self.store.current.clone().filter(|c| self.can_see_pins(c)) else {
+                let Some(c) = self.toggle_panel(Panel::Threads) else {
                     return Task::none();
                 };
                 self.threads = Threads {
-                    open: true,
                     channel_id: self.store.parent_channel(&c).to_string(),
                     request: self.threads.request + 1,
                     ..Default::default()
                 };
-                self.pins.open = false;
-                self.search.open = false;
             }
-            Message::CloseThreads => self.threads.open = false,
             Message::MoreThreads if !self.threads.loading => return self.fetch_archived(),
             Message::ThreadsLoaded { request, result } if request == self.threads.request => {
                 self.threads.loading = false;
@@ -60,7 +45,7 @@ impl Gui {
                 }
             }
             Message::OpenThread(id) if self.store.can(&id, permissions::VIEW_CHANNEL) => {
-                self.threads.open = false;
+                self.panel = None;
                 return self.open_channel(id);
             }
             Message::SetThreadJoined(id, join) => return self.set_thread_joined(id, join),
@@ -108,7 +93,7 @@ impl Gui {
 
     fn fetch_archived(&mut self) -> Task<Message> {
         let channel_id = self.threads.channel_id.clone();
-        if !self.can_see_pins(&channel_id) {
+        if !self.store.can_read_history(&channel_id) {
             return Task::none();
         }
         self.threads.request += 1;
@@ -206,13 +191,10 @@ impl Gui {
         let ui = &self.threads;
         let title =
             |s: &'static str| container(text(s).size(11).font(BOLD).color(pal::muted())).padding([4, 10]);
-        let note = |s: String| {
-            container(text(s).size(13).color(pal::muted()).shaping(Shaping::Advanced)).padding([6, 10])
-        };
         let mut list = Column::new().spacing(6);
         let active = self.store.active_threads(&ui.channel_id);
         if active.is_empty() {
-            list = list.push(note(
+            list = list.push(found::note(
                 t_("No active threads.", "Nessun thread attivo.").to_string(),
             ));
         }
@@ -230,34 +212,23 @@ impl Gui {
                 shown += 1;
             }
         }
-        if ui.loading {
-            list = list.push(note(t_("Loading…", "Caricamento…").to_string()));
-        } else if let Some(e) = &ui.error {
-            list = list.push(note(tf!(
-                "Threads unavailable: {e}",
-                "Thread non disponibili: {e}"
-            )));
-        } else if ui.asked && shown == 0 {
-            list = list.push(note(
-                t_("No archived threads.", "Nessun thread archiviato.").to_string(),
-            ));
-        }
-        if !ui.loading && (!ui.asked || ui.next.is_some() || ui.error.is_some()) {
-            let label = if ui.error.is_some() {
-                t_("Try again", "Riprova")
-            } else if ui.asked {
-                t_("Show older threads", "Mostra thread più vecchi")
+        let end = ListEnd {
+            loading: ui.loading.then(|| t_("Loading…", "Caricamento…")),
+            error: ui
+                .error
+                .as_ref()
+                .map(|e| tf!("Threads unavailable: {e}", "Thread non disponibili: {e}")),
+            empty: (ui.asked && shown == 0).then(|| t_("No archived threads.", "Nessun thread archiviato.")),
+            more: if ui.asked {
+                ui.next
+                    .is_some()
+                    .then(|| t_("Show older threads", "Mostra thread più vecchi"))
             } else {
-                t_("Show archived threads", "Mostra i thread archiviati")
-            };
-            list = list.push(
-                button(text(label).size(12))
-                    .on_press(Message::MoreThreads)
-                    .padding([6, 10])
-                    .style(ghost),
-            );
-        }
-        found::panel(t_("Threads", "Thread"), Message::CloseThreads, None, list)
+                Some(t_("Show archived threads", "Mostra i thread archiviati"))
+            },
+            on_more: Message::MoreThreads,
+        };
+        found::panel(t_("Threads", "Thread"), None, end.add_to(list))
     }
 }
 

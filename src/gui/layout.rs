@@ -323,7 +323,7 @@ impl Gui {
                         None
                     };
                     // Threads are a little to the right of their channel.
-                    let thread = matches!(k, 10..=12);
+                    let thread = kind::is_thread(k);
                     let item = button(line)
                         .width(Length::Fill)
                         .padding(Padding {
