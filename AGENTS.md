@@ -319,6 +319,9 @@ togliere la protezione.
   **fermarsi** e riassumere cosa è cambiato, cosa è stato provato e cosa no.
 - Se una scelta cambia il comportamento per l'utente o tocca la privacy (es.
   contattare un server nuovo), segnalarla nel riepilogo.
+- Prima di iniziare, dire in una o due frasi cosa si intende fare. Durante il
+  lavoro, un breve aggiornamento quando si passa a una nuova parte importante,
+  si cambia piano o si avvia qualcosa di lento.
 
 ### Build e test lenti
 
@@ -330,6 +333,8 @@ La CI completa richiede circa mezz'ora: va lanciata poche volte, mai tagliata.
 - Eseguire insieme i controlli indipendenti, se il computer li regge. I
   comandi `cargo` sulla stessa cartella `target` si aspettano a vicenda: per
   quelli non serve.
+- Avviare in background i comandi lenti (build, test, CI locale) e intanto
+  proseguire con ciò che non dipende dal risultato.
 - Uno script di misura deve finire in circa un minuto, salvo quando serve
   più tempo per un risultato affidabile.
 - Non si guadagna tempo saltando test o controlli, sovraccaricando il
