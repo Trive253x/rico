@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use iced::widget::column;
 
 use super::*;
+use crate::discord::models::{Embed, MessageUpdate};
 use crate::store::Store;
 
 /// Text shown of each message.
@@ -24,6 +25,8 @@ pub struct Row {
     author: String,
     when: String,
     text: String,
+    /// The files attached, in words.
+    files: Option<String>,
     /// The channel, where the panel shows messages of several.
     pub place: Option<String>,
 }
@@ -32,23 +35,6 @@ impl Row {
     pub fn new(m: &DMessage, store: &Store, time: &str) -> Self {
         let channel_id = m.channel_id.as_str();
         let guild = store.channel_guild.get(channel_id).map(String::as_str);
-        let ctx = store.text_ctx(Some(channel_id));
-        // Rendered whole, then cut: a cut spoiler would no longer be hidden.
-        let mut parts = vec![crate::text::render_content(&m.content, &ctx)];
-        if m.content.trim().is_empty() {
-            parts = m
-                .embeds
-                .iter()
-                .filter_map(|e| e.title.as_deref().or(e.description.as_deref()))
-                .take(1)
-                .map(|s| crate::text::render_content(s, &ctx))
-                .collect();
-        }
-        match m.attachments.as_slice() {
-            [] => {}
-            [one] => parts.push(tf!("File: {}", "File: {}", one.filename)),
-            many => parts.push(tf!("{} files", "{} file", many.len())),
-        }
         Self {
             message_id: m.id.clone(),
             channel_id: m.channel_id.clone(),
@@ -58,16 +44,45 @@ impl Row {
             when: crate::text::parse_ts(&m.timestamp)
                 .map(|d| format!("{} {}", crate::text::day_label(d.date_naive()), d.format(time)))
                 .unwrap_or_default(),
-            text: shorten(&parts.join("\n")),
+            text: body(&m.content, &m.embeds, store, channel_id).unwrap_or_default(),
+            files: files(&m.attachments),
+        }
+    }
+
+    /// The message was edited: only what the update carries changes.
+    pub fn edited(&mut self, u: &MessageUpdate, store: &Store) {
+        let content = u.content.as_deref().unwrap_or_default();
+        let embeds = u.embeds.as_deref().unwrap_or_default();
+        if let Some(text) = body(content, embeds, store, &self.channel_id) {
+            self.text = text;
+        } else if u.content.is_some() && u.embeds.is_some() {
+            self.text.clear();
+        }
+        if let Some(a) = &u.attachments {
+            self.files = files(a);
         }
     }
 }
 
-impl Row {
-    /// The message was edited.
-    pub fn edited(&mut self, content: &str, store: &Store) {
-        let ctx = store.text_ctx(Some(&self.channel_id));
-        self.text = shorten(&crate::text::render_content(content, &ctx));
+/// The text of a message, or without it the first card's title or
+/// description. `None` if there is neither.
+fn body(content: &str, embeds: &[Embed], store: &Store, channel_id: &str) -> Option<String> {
+    let card = || {
+        embeds
+            .iter()
+            .find_map(|e| e.title.as_deref().or(e.description.as_deref()))
+    };
+    let text = Some(content).filter(|c| !c.trim().is_empty()).or_else(card)?;
+    // Rendered whole, then cut: a cut spoiler would no longer be hidden.
+    let ctx = store.text_ctx(Some(channel_id));
+    Some(shorten(&crate::text::render_content(text, &ctx)))
+}
+
+fn files(attachments: &[Attachment]) -> Option<String> {
+    match attachments {
+        [] => None,
+        [one] => Some(shorten(&tf!("File: {}", "File: {}", one.filename))),
+        many => Some(tf!("{} files", "{} file", many.len())),
     }
 }
 
@@ -105,27 +120,25 @@ pub fn row_view<'a>(
     if let Some(p) = &r.place {
         head = head.push(text(p).size(11).color(pal::muted()).shaping(Shaping::Advanced));
     }
-    button(
-        row![
-            avatar_with(&r.author, &r.author_id, 28.0, image),
-            column![
-                head,
-                text(&r.text)
-                    .size(13)
-                    .color(pal::text())
-                    .shaping(Shaping::Advanced)
-                    .wrapping(text::Wrapping::WordOrGlyph),
-            ]
-            .spacing(2)
-            .width(Length::Fill),
-        ]
-        .spacing(10),
-    )
-    .on_press(on_press)
-    .width(Length::Fill)
-    .padding([8, 10])
-    .style(ghost)
-    .into()
+    let mut said = column![head].spacing(2).width(Length::Fill);
+    for line in [Some(&r.text).filter(|t| !t.is_empty()), r.files.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        said = said.push(
+            text(line)
+                .size(13)
+                .color(pal::text())
+                .shaping(Shaping::Advanced)
+                .wrapping(text::Wrapping::WordOrGlyph),
+        );
+    }
+    button(row![avatar_with(&r.author, &r.author_id, 28.0, image), said,].spacing(10))
+        .on_press(on_press)
+        .width(Length::Fill)
+        .padding([8, 10])
+        .style(ghost)
+        .into()
 }
 
 /// The frame of the panel: title, close button, what stays at the top
@@ -181,6 +194,41 @@ mod tests {
         assert_eq!(shorten("  hi\n"), "hi");
         assert_eq!(shorten(&"x".repeat(1000)).chars().count(), MAX_CHARS + 1);
         assert_eq!(shorten(&"a\n".repeat(30)).lines().count(), MAX_LINES);
+    }
+
+    #[test]
+    fn an_edit_changes_only_what_it_carries() {
+        let store = Store::demo();
+        let mut m = crate::demo::local_message("1001", None, "before", None);
+        m.attachments = serde_json::from_value(serde_json::json!([
+            {"id": "1", "filename": "a.txt", "url": "https://cdn.discordapp.com/a.txt", "size": 1}
+        ]))
+        .unwrap();
+        let mut row = Row::new(&m, &store, "%H:%M");
+        let mut edit = |more: serde_json::Value| {
+            let mut v = serde_json::json!({"id": m.id, "channel_id": "1001"});
+            v.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            row.edited(&serde_json::from_value(v).unwrap(), &store);
+            (
+                row.text.clone(),
+                row.files.as_deref().is_some_and(|f| f.contains("a.txt")),
+            )
+        };
+        assert_eq!(
+            edit(serde_json::json!({"content": "after"})),
+            ("after".into(), true)
+        );
+        assert_eq!(edit(serde_json::json!({"embeds": []})), ("after".into(), true));
+        assert_eq!(
+            edit(serde_json::json!({"content": "", "embeds": [{"title": "Card"}]})),
+            ("Card".into(), true)
+        );
+        assert_eq!(
+            edit(serde_json::json!({"content": "", "embeds": [], "attachments": []})),
+            (String::new(), false)
+        );
     }
 
     #[test]

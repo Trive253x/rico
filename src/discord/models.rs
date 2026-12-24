@@ -141,9 +141,9 @@ pub struct ThreadMembersUpdate {
     pub removed_member_ids: Vec<String>,
 }
 
-/// Most items read from a list of threads (Discord allows 1000 active ones
-/// in a server).
-const MAX_THREADS: usize = 1000;
+/// Most items read from a list (Discord allows 1000 active threads in a
+/// server, and deletes at most 100 messages at a time).
+const MAX_LENIENT: usize = 1000;
 
 /// A list where an unreadable item is skipped.
 fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
@@ -153,7 +153,7 @@ fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     Ok(raw
         .unwrap_or_default()
         .into_iter()
-        .take(MAX_THREADS)
+        .take(MAX_LENIENT)
         .filter_map(|v| serde_json::from_value(v).ok())
         .collect())
 }
@@ -830,6 +830,14 @@ pub struct ReactionEvent {
 #[derive(Debug, Clone, Deserialize)]
 pub struct MessageDelete {
     pub id: String,
+    pub channel_id: String,
+}
+
+/// `MESSAGE_DELETE_BULK`: many messages deleted at once (a moderator, a bot).
+#[derive(Debug, Clone, Deserialize)]
+pub struct MessageDeleteBulk {
+    #[serde(default, deserialize_with = "lenient")]
+    pub ids: Vec<String>,
     pub channel_id: String,
 }
 

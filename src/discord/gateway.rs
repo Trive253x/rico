@@ -23,9 +23,10 @@ use tracing::{debug, info, warn};
 
 use super::models::{
     Channel, Guild, GuildDelete, GuildEmojisUpdate, GuildMemberUpdate, GuildMembersChunk,
-    GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck, MessageDelete, MessageUpdate,
-    PresenceUpdate, ReactionEvent, Ready, Relationship, StreamCreate, StreamDelete, StreamServerUpdate,
-    ThreadList, ThreadMember, ThreadMembersUpdate, TypingStart, VoiceServerUpdate, VoiceState,
+    GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck, MessageDelete,
+    MessageDeleteBulk, MessageUpdate, PresenceUpdate, ReactionEvent, Ready, Relationship, StreamCreate,
+    StreamDelete, StreamServerUpdate, ThreadList, ThreadMember, ThreadMembersUpdate, TypingStart,
+    VoiceServerUpdate, VoiceState,
 };
 use super::{send_json, tick_opt, zlib::ZlibStream};
 
@@ -706,6 +707,16 @@ fn dispatch<E: From<GatewayEvent>>(
             Some(m) => GatewayEvent::MessageDelete(m),
             None => return Ok(()),
         },
+        "MESSAGE_DELETE_BULK" => {
+            // As many single ones: they are handled in the same way.
+            if let Some(b) = parse_event::<MessageDeleteBulk>(name, d) {
+                for id in b.ids {
+                    let channel_id = b.channel_id.clone();
+                    emit(tx, GatewayEvent::MessageDelete(MessageDelete { id, channel_id }));
+                }
+            }
+            return Ok(());
+        }
         "TYPING_START" => match parse_event(name, d) {
             Some(t) => GatewayEvent::TypingStart(t),
             None => return Ok(()),
@@ -820,6 +831,19 @@ mod tests {
         assert_eq!(p["d"]["query"], "mar");
         assert_eq!(p["d"]["limit"], 10);
         assert_eq!(p["d"]["presences"], false);
+    }
+
+    #[test]
+    fn messages_deleted_all_at_once() {
+        let raw = RawValue::from_string(r#"{"ids": ["7", 3, "8"], "channel_id": "12"}"#.to_string()).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<GatewayEvent>();
+        let (mut session, mut healthy) = (Session::default(), false);
+        dispatch("MESSAGE_DELETE_BULK", Some(&raw), &mut session, &tx, &mut healthy).unwrap();
+        let mut gone = Vec::new();
+        while let Ok(GatewayEvent::MessageDelete(d)) = rx.try_recv() {
+            gone.push((d.channel_id, d.id));
+        }
+        assert_eq!(gone, [("12".into(), "7".into()), ("12".into(), "8".into())]);
     }
 
     #[test]

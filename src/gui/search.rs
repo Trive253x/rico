@@ -9,7 +9,7 @@ use iced::widget::column;
 
 use super::found::Row;
 use super::*;
-use crate::discord::models::SearchPage;
+use crate::discord::models::{MessageUpdate, SearchPage};
 use crate::discord::rest::{Has, SearchQuery, MAX_SEARCH_CHARS};
 use crate::store::Store;
 
@@ -52,9 +52,9 @@ impl Search {
         self.rows.retain(|r| r.message_id != message_id);
     }
 
-    pub fn edited(&mut self, message_id: &str, content: &str, store: &Store) {
-        if let Some(r) = self.rows.iter_mut().find(|r| r.message_id == message_id) {
-            r.edited(content, store);
+    pub fn edited(&mut self, u: &MessageUpdate, store: &Store) {
+        if let Some(r) = self.rows.iter_mut().find(|r| r.message_id == u.id) {
+            r.edited(u, store);
         }
     }
 

@@ -784,7 +784,7 @@ impl Store {
         self.channel_guild.remove(&c.id);
         self.channel_names.remove(&c.id);
         self.unread.remove(&c.id);
-        self.messages.remove(&c.id);
+        self.drop_history(&c.id);
         if self.current.as_deref() == Some(c.id.as_str()) {
             self.current = None;
         }
@@ -1072,6 +1072,7 @@ impl Store {
             .map(|m| m.id.clone())
     }
 
+    /// Its messages, and the page on its way: the answer is not wanted.
     fn drop_history(&mut self, channel_id: &str) {
         self.messages.remove(channel_id);
         self.exhausted.remove(channel_id);

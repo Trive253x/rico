@@ -44,6 +44,13 @@ brackets are pull requests.
   could leave "No members to show". A late change to the list of the channel
   left wiped the new one, and Discord does not send again a list it is still
   updating: now Rico keeps them, and shows the open channel's.
+- **Messages deleted all at once** (by a moderator or a bot) now go away from
+  the chat, the pins and the search results: Rico only knew the event of a
+  single deletion.
+- A search result whose message is edited keeps the line of its files, and
+  the text of its card.
+- A thread or channel deleted while its messages load no longer leaves
+  anything behind.
 - Webcams tried on Discord by the owner: they work (README).
 - Dependencies updated, the part of Dependabot's pull request #124 that
   needs no change to the code (all 27 updates together do not build):

@@ -1787,9 +1787,7 @@ impl Gui {
             GatewayEvent::GuildNotify(g) => self.store.set_notify_settings(*g),
             GatewayEvent::MessageUpdate(u) => {
                 self.pins.stale(&u.id);
-                if let Some(c) = &u.content {
-                    self.search.edited(&u.id, c, &self.store);
-                }
+                self.search.edited(&u, &self.store);
                 self.store.update_message(*u);
                 return self.request_previews();
             }
