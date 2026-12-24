@@ -2444,10 +2444,10 @@ fn search_results_are_checked() {
     assert!(gui.panel_shown().is_none());
 }
 
-#[test]
-fn a_long_thread_name_leaves_room_for_the_buttons() {
-    use iced::advanced::{layout, renderer::Headless, widget::Tree};
-    let renderer = tokio::runtime::Builder::new_current_thread()
+/// Without a window or a graphics card.
+pub(super) fn software_renderer() -> iced::Renderer {
+    use iced::advanced::renderer::Headless;
+    tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap()
         .block_on(<iced::Renderer as Headless>::new(
@@ -2455,7 +2455,13 @@ fn a_long_thread_name_leaves_room_for_the_buttons() {
             16.0.into(),
             Some("tiny-skia"),
         ))
-        .expect("software renderer");
+        .expect("software renderer")
+}
+
+#[test]
+fn a_long_thread_name_leaves_room_for_the_buttons() {
+    use iced::advanced::{layout, widget::Tree};
+    let renderer = software_renderer();
     let mut gui = demo();
     let _ = gui.update(Message::OpenThread("60003".into()));
     // Where the buttons on the right (the last four) are, in a 700 px chat.

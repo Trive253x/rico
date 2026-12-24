@@ -12,11 +12,12 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::image as img;
 use iced::widget::text::Shaping;
 use iced::widget::{
-    button, column, container, mouse_area, opaque, pick_list, row, scrollable, slider, space, text, Space,
+    column, container, mouse_area, opaque, pick_list, row, scrollable, slider, space, text, Space,
 };
 use iced::{Element, Length};
 
 use super::icons;
+use super::motion::button;
 use super::style::*;
 use super::voice::control_button;
 use super::{avatar_with, Message, Preview, SmallKind};

@@ -13,11 +13,12 @@ use iced::alignment::Vertical;
 use iced::keyboard::{key::Named, Key};
 use iced::widget::text::Shaping;
 use iced::widget::text_editor::{Binding, KeyPress, Status};
-use iced::widget::{button, container, row, space, svg, text, tooltip, Row};
+use iced::widget::{container, row, space, svg, text, tooltip, Row};
 use iced::{Element, Length};
 use tokio::io::AsyncReadExt;
 
 use super::icons;
+use super::motion::button;
 use super::style::{self, pal, BOLD, SEMIBOLD};
 use super::Message;
 use crate::discord::rest::{self, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES};

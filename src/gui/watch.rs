@@ -30,6 +30,7 @@ use iced::widget::{column, container, mouse_area, opaque, row, rule, slider, spa
 use iced::{border, mouse, window, Border, ContentFit, Element, Event, Length, Rectangle, Rotation, Size};
 
 use super::icons::{self, icon};
+use super::motion::button;
 use super::stream::{self as stream_ui, StreamRef};
 use super::style::*;
 use super::voice::{self as voice_ui, control_button, VoiceUi};
@@ -694,7 +695,7 @@ fn others_strip<'a>(
         ]
         .spacing(6);
         col = col.push(
-            iced::widget::button(card)
+            button(card)
                 .padding(6)
                 .on_press(press)
                 .style(card_button(iced::Color::TRANSPARENT)),
@@ -788,7 +789,7 @@ pub fn mini_view<'a>(
     let others = other_streams(w, store).len();
     if others > 0 {
         bar = bar.push(
-            iced::widget::button(
+            button(
                 text(tf!("+{others} live", "+{others} live"))
                     .size(11)
                     .font(SEMIBOLD),
@@ -984,7 +985,7 @@ fn controls<'a>(w: &'a WatchUi, voice: Option<&'a VoiceUi>, layout: WindowLayout
         CONTROL,
     ));
     // Stop watching: the main way out, with its words.
-    let stop = iced::widget::button(
+    let stop = button(
         row![
             icon(&icons::EXIT, 18.0, pal::bg()),
             text(t("Stop watching", "Smetti di guardare"))

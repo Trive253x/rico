@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use iced::alignment::Vertical;
 use iced::widget::text::Shaping;
-use iced::widget::{button, container, row, space, text};
+use iced::widget::{container, row, space, text};
 use iced::{Element, Length};
 
+use super::motion::button;
 use super::style::*;
 use super::write_in_background;
 use super::Message;

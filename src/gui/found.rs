@@ -15,7 +15,9 @@ const MAX_CHARS: usize = 400;
 const MAX_LINES: usize = 8;
 const WIDTH: f32 = 400.0;
 /// Distance from the top of the window: under the channel's header.
-const TOP: f32 = 88.0;
+const TOP: f32 = UNDER_HEADER + 8.0;
+/// Where the channel's header ends.
+pub const UNDER_HEADER: f32 = 80.0;
 
 /// One at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

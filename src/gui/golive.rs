@@ -19,10 +19,11 @@ use std::sync::Arc;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::text::Shaping;
 use iced::widget::{
-    button, checkbox, column, container, mouse_area, opaque, pick_list, row, scrollable, space, text,
+    checkbox, column, container, mouse_area, opaque, pick_list, row, scrollable, space, text,
 };
 use iced::{Element, Length};
 
+use super::motion::button;
 use super::style::*;
 use super::watch::{FrameSlot, VideoView};
 use super::Message;

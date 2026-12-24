@@ -165,6 +165,8 @@ pub struct Settings {
     /// GIFs and animated emojis play by themselves; otherwise only while the
     /// mouse is over them.
     pub autoplay: bool,
+    /// No animations of the interface; `None`: like the system.
+    pub reduce_motion: Option<bool>,
     /// Images and GIFs in messages are downloaded and shown; otherwise only
     /// their name.
     pub show_images: bool,
@@ -209,6 +211,7 @@ impl Default for Settings {
             compact: false,
             clock_24h: true,
             autoplay: true,
+            reduce_motion: None,
             show_images: true,
             show_reactions: true,
             gif_picker_previews: false,
@@ -285,6 +288,7 @@ mod tests {
             zoom: 1.25,
             compact: true,
             autoplay: false,
+            reduce_motion: Some(true),
             ..Default::default()
         };
         assert_eq!(Settings::from_json(&s.to_json()), s);

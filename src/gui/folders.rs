@@ -9,12 +9,13 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::image as img;
 use iced::widget::text::Shaping;
 use iced::widget::{
-    button, column, container, mouse_area, opaque, pick_list, row, scrollable, space, text, text_input,
-    tooltip, Column, Space,
+    column, container, mouse_area, opaque, pick_list, row, scrollable, space, text, text_input, tooltip,
+    Column, Space,
 };
 use iced::{Color, Element, Length};
 
 use super::icons::{self, icon};
+use super::motion::button;
 use super::style::*;
 use super::{Message, Preview};
 use crate::discord::folders::GuildFolders;

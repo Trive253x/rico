@@ -403,7 +403,7 @@ In the GUI:
 - the **gear** next to your name at the bottom left (or Ctrl + ,) opens the
   settings: theme (dark, light, black, like the system, purple, light brown,
   blue, red, forest, ocean, sunset, graphite, Rosé Pine, Solarized light,
-  mint), zoom, compact messages, clock, still GIFs, images and
+  mint), zoom, compact messages, clock, still GIFs, fewer animations, images and
   reactions on or off, microphone and speakers, volumes and microphone
   sensitivity, language, shortcuts. Esc closes them.
 

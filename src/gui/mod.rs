@@ -24,6 +24,7 @@ mod login;
 mod members;
 mod mention;
 mod messages;
+mod motion;
 mod notify;
 mod people;
 mod picker;
@@ -62,7 +63,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::image as img;
 use iced::widget::text::Shaping;
 use iced::widget::{
-    button, container, mouse_area, opaque, qr_code, rich_text, row, scrollable, space, span, stack, text,
+    container, mouse_area, opaque, qr_code, rich_text, row, scrollable, space, span, stack, text,
     text_editor, text_input, tooltip, Column, Row, Space,
 };
 use iced::{event, keyboard, mouse, window, ContentFit, Element, Length, Padding, Size, Subscription, Task};
@@ -84,6 +85,7 @@ use crate::store::{first_selectable, ChannelRow, Store};
 use crate::text::{initials, segments, Ctx, Segment, SegmentKind, Target};
 use crate::{config, media, permissions, Options};
 use anim::{animated, Animation};
+use motion::button;
 use picker::{Gifs, Picker};
 use style::*;
 
@@ -196,13 +198,17 @@ fn system_is_dark() -> bool {
     !matches!(dark_light::detect(), Ok(dark_light::Mode::Light))
 }
 
-/// Asks the system theme off the interface thread (on Linux it is a D-Bus
-/// call).
-fn check_system_theme() -> Task<Message> {
-    Task::perform(
-        async { tokio::task::spawn_blocking(system_is_dark).await.unwrap_or(true) },
-        Message::SystemTheme,
-    )
+/// The system is set to show no animations (Windows: Accessibility › Visual
+/// effects). Elsewhere, or if unknown: no.
+fn system_is_still() -> bool {
+    #[cfg(windows)]
+    {
+        windows::UI::ViewManagement::UISettings::new()
+            .and_then(|s| s.AnimationsEnabled())
+            .is_ok_and(|on| !on)
+    }
+    #[cfg(not(windows))]
+    false
 }
 
 /// Runs a file write on a blocking thread; on failure the status bar says
@@ -612,6 +618,8 @@ pub enum Message {
     WindowFocused,
     /// The system theme is dark (`true`) or light.
     SystemTheme(bool),
+    /// The system shows no animations (`true`).
+    SystemStill(bool),
     ToggleDeafen,
     Voice(VoiceEvent),
     /// Click on an avatar or a name: opens the profile (with the server part
@@ -925,6 +933,8 @@ pub struct Gui {
     dpdfnet_download: settings::ModelDownload,
     /// The operating system uses a dark theme (for "like the system").
     system_dark: bool,
+    /// The system shows no animations.
+    system_still: bool,
     /// Profiles already downloaded in this session, by (user, server).
     profile_cache: HashMap<(String, Option<String>), Box<UserProfile>>,
 }
@@ -1016,6 +1026,7 @@ impl Gui {
             settings_panel: None,
             dpdfnet_download: settings::ModelDownload::Idle,
             system_dark: true,
+            system_still: false,
             profile_cache: HashMap::new(),
         }
     }
@@ -1099,6 +1110,9 @@ impl Gui {
         // colours (one quick call at startup).
         if gui.settings.theme == ThemeChoice::System {
             gui.system_dark = system_is_dark();
+        }
+        if gui.settings.reduce_motion.is_none() {
+            gui.system_still = system_is_still();
         }
         gui.apply_look();
         let task = match config::load_token() {
@@ -1225,6 +1239,27 @@ impl Gui {
     fn apply_look(&self) {
         style::apply(self.settings.theme, self.system_dark);
         anim::set_autoplay(self.settings.autoplay);
+        // As chosen, or like the system.
+        motion::set_reduced(self.settings.reduce_motion.unwrap_or(self.system_still));
+    }
+
+    /// Asks the system for what follows it, off the interface thread (on
+    /// Linux the theme is a D-Bus call).
+    fn check_system(&self) -> Task<Message> {
+        let ask = |read: fn() -> bool, unknown: bool, answer: fn(bool) -> Message| {
+            Task::perform(
+                async move { tokio::task::spawn_blocking(read).await.unwrap_or(unknown) },
+                answer,
+            )
+        };
+        let mut tasks = Vec::new();
+        if self.settings.theme == ThemeChoice::System {
+            tasks.push(ask(system_is_dark, true, Message::SystemTheme));
+        }
+        if self.settings.reduce_motion.is_none() && cfg!(windows) {
+            tasks.push(ask(system_is_still, false, Message::SystemStill));
+        }
+        Task::batch(tasks)
     }
 
     /// Writes the settings off the interface thread.
@@ -1496,6 +1531,7 @@ impl Gui {
             | Message::RefreshAudioDevices
             | Message::AudioDevices { .. }
             | Message::SystemTheme(..)
+            | Message::SystemStill(..)
             | Message::ToggleLanguage) => return self.handle_preferences(m),
             Message::Gateway(ev) => return self.on_gateway(ev),
             Message::SelectGuild(guild) => {
@@ -1582,17 +1618,13 @@ impl Gui {
                 down,
             } => return self.window_key(&code, modifiers, down),
             Message::WindowFocused => {
-                if self.settings.theme == ThemeChoice::System {
-                    return check_system_theme();
-                }
+                return self.check_system();
             }
             Message::Focus(focused) => {
                 self.focused = focused;
                 let mut tasks = Vec::new();
                 if focused {
-                    if self.settings.theme == ThemeChoice::System {
-                        tasks.push(check_system_theme());
-                    }
+                    tasks.push(self.check_system());
                     // Back to the window: what is on screen is now read.
                     if let Some(c) = self.store.current.clone() {
                         let latest = self.store.latest_message(&c);
@@ -2001,11 +2033,12 @@ impl Gui {
             ]);
         }
         if let Some(p) = self.panel_shown().filter(|_| self.screen == Screen::Main) {
-            layers = layers.push(match p {
+            let panel = match p {
                 Panel::Pins => pins::view(&self.pins, &self.store, &self.small_images),
                 Panel::Search => search::view(&self.search, &self.store, &self.small_images),
                 Panel::Threads => self.threads_view(),
-            });
+            };
+            layers = layers.push(motion::slide(panel, found::UNDER_HEADER, p as u64));
         }
         if let Some(v) = self.viewer.as_ref().filter(|_| self.screen == Screen::Main) {
             layers = layers.push(Self::view_viewer(v));
