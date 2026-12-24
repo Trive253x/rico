@@ -1072,6 +1072,15 @@ impl Store {
             .map(|m| m.id.clone())
     }
 
+    /// We can see the channel and its history: the messages, the pins, the
+    /// search, the reactions.
+    pub fn can_read_history(&self, channel_id: &str) -> bool {
+        self.can(
+            channel_id,
+            permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
+        )
+    }
+
     /// Its messages, and the page on its way: the answer is not wanted.
     fn drop_history(&mut self, channel_id: &str) {
         self.messages.remove(channel_id);

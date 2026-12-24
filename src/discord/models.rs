@@ -20,6 +20,10 @@ pub mod kind {
     pub const PUBLIC_THREAD: u8 = 11;
     pub const PRIVATE_THREAD: u8 = 12;
     pub const STAGE: u8 = 13;
+
+    pub fn is_thread(kind: u8) -> bool {
+        matches!(kind, ANNOUNCEMENT_THREAD | PUBLIC_THREAD | PRIVATE_THREAD)
+    }
 }
 
 /// Compares two snowflakes (numeric IDs as strings) without converting them.
@@ -187,10 +191,7 @@ impl Channel {
     }
 
     pub fn is_thread(&self) -> bool {
-        matches!(
-            self.kind,
-            kind::ANNOUNCEMENT_THREAD | kind::PUBLIC_THREAD | kind::PRIVATE_THREAD
-        )
+        kind::is_thread(self.kind)
     }
 
     pub fn archived(&self) -> bool {

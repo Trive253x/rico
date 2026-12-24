@@ -177,10 +177,7 @@ impl Gui {
 
     /// Asks the messages around one that is too far back to scroll to.
     fn fetch_around(&mut self, channel_id: String, message_id: String) -> Task<Message> {
-        if !self.store.can(
-            &channel_id,
-            permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
-        ) {
+        if !self.store.can_read_history(&channel_id) {
             self.jump = None;
             return Task::none();
         }

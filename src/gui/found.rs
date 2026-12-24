@@ -1,5 +1,6 @@
-//! The panels under the channel's header that list messages: pinned ones
-//! (`pins.rs`) and search results (`search.rs`). Their rows and frame.
+//! The panels under the channel's header: pinned messages (`pins.rs`),
+//! search (`search.rs`) and threads (`threads.rs`). Which one is open, their
+//! frame, the end of their lists and the rows of the messages.
 
 use std::collections::HashMap;
 
@@ -15,6 +16,92 @@ const MAX_LINES: usize = 8;
 const WIDTH: f32 = 400.0;
 /// Distance from the top of the window: under the channel's header.
 const TOP: f32 = 88.0;
+
+/// One at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    Pins,
+    Search,
+    Threads,
+}
+
+impl Gui {
+    /// The panel on screen: the open one, if it is of the open channel and
+    /// we can read there.
+    pub(super) fn panel_shown(&self) -> Option<Panel> {
+        let c = self.store.current.as_deref()?;
+        self.panel.filter(|p| {
+            self.store.can_read_history(c)
+                && match p {
+                    Panel::Pins => self.pins.channel_id == c,
+                    Panel::Search => true,
+                    Panel::Threads => self.threads.channel_id == self.store.parent_channel(c),
+                }
+        })
+    }
+
+    /// The panel's button: closes it, or opens it in place of the others.
+    /// The channel it is opened for.
+    pub(super) fn toggle_panel(&mut self, panel: Panel) -> Option<String> {
+        if self.panel_shown() == Some(panel) {
+            self.panel = None;
+            return None;
+        }
+        let c = self.store.current.clone()?;
+        if !self.store.can_read_history(&c) {
+            return None;
+        }
+        self.panel = Some(panel);
+        Some(c)
+    }
+}
+
+/// What the end of a panel's list says.
+pub struct ListEnd {
+    /// While the answer is on its way.
+    pub loading: Option<&'static str>,
+    pub error: Option<String>,
+    /// The list is empty.
+    pub empty: Option<&'static str>,
+    /// The button that asks the rest, if there is any.
+    pub more: Option<&'static str>,
+    /// Sent by that button, also to try again after an error.
+    pub on_more: Message,
+}
+
+impl ListEnd {
+    pub fn add_to(self, mut list: Column<'_, Message>) -> Column<'_, Message> {
+        let button_label = match (&self.loading, &self.error) {
+            (Some(_), _) => None,
+            (None, Some(_)) => Some(t("Try again", "Riprova")),
+            (None, None) => self.more,
+        };
+        let text_only = |s: &str| Some(s.to_string());
+        if let Some(s) = self
+            .loading
+            .and_then(text_only)
+            .or(self.error)
+            .or_else(|| self.empty.and_then(text_only))
+        {
+            list = list.push(note(s));
+        }
+        if let Some(label) = button_label {
+            list = list.push(
+                button(text(label).size(12))
+                    .on_press(self.on_more)
+                    .padding([6, 10])
+                    .style(ghost),
+            );
+        }
+        list
+    }
+}
+
+pub fn note<'a>(s: String) -> Element<'a, Message> {
+    container(text(s).size(13).color(pal::muted()).shaping(Shaping::Advanced))
+        .padding([6, 10])
+        .into()
+}
 
 /// A message as the panels show it, prepared once when it arrives.
 #[derive(Debug, Clone)]
@@ -145,7 +232,6 @@ pub fn row_view<'a>(
 /// (`fixed`) and the list. A click outside closes it.
 pub fn panel<'a>(
     title: &'a str,
-    close: Message,
     fixed: Option<Element<'a, Message>>,
     list: Column<'a, Message>,
 ) -> Element<'a, Message> {
@@ -153,7 +239,7 @@ pub fn panel<'a>(
         text(title).size(15).font(BOLD),
         space::horizontal(),
         button(text(t("Close (Esc)", "Chiudi (Esc)")).size(12))
-            .on_press(close.clone())
+            .on_press(Message::ClosePanel)
             .padding([4, 10])
             .style(ghost),
     ]
@@ -181,7 +267,7 @@ pub fn panel<'a>(
                     left: 16.0,
                 }),
         )
-        .on_press(close),
+        .on_press(Message::ClosePanel),
     )
 }
 

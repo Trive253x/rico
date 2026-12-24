@@ -115,7 +115,7 @@ impl Gui {
         let mut header_row = row![container(title).width(Length::Fill).clip(true)]
             .spacing(GAP)
             .align_y(Vertical::Center);
-        if self.can_see_pins(channel_id) {
+        if self.store.can_read_history(channel_id) {
             header_row = header_row.push(voice::control_button(
                 &icons::SEARCH,
                 style::Control::On,
@@ -359,11 +359,7 @@ impl Gui {
         let mut prev_day: Option<NaiveDate> = None;
         let channel_id = self.store.current.as_deref().unwrap_or_default();
         // Clicking an existing reaction only needs to see the history.
-        let toggle_reactions = self.store.is_active(channel_id)
-            && self.store.can(
-                channel_id,
-                permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
-            );
+        let toggle_reactions = self.store.is_active(channel_id) && self.store.can_read_history(channel_id);
 
         for m in list {
             let ts = crate::text::parse_ts(&m.timestamp);
