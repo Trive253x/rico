@@ -53,8 +53,8 @@ in the top bar or on the login screen, or `--lang it`).
 | Stream window "theatre" (video over the whole window, controls that hide) and mini player over the chat (Esc) | ✅ from 0.20.0, tested in the demo |
 | Streaming your screen or a window (Go Live), with the program's sound | ✅ tested in the demo and on Discord (watched from the official client) |
 | Call view like Discord's: people as tiles with their webcam, streams in the middle | ✅ from 0.21.0, tested in the demo |
-| Webcams: seeing the others' | 🧪 from 0.21.0, tested in the demo, not yet on Discord |
-| Webcams: sending yours (Windows) | 🧪 from 0.21.0, tested in the demo and against the test server, not yet on Discord |
+| Webcams: seeing the others' | ✅ from 0.21.0, tested on Discord |
+| Webcams: sending yours (Windows) | ✅ from 0.21.0, tested on Discord |
 | User profiles: account and server profile (banner, bio, pronouns, roles, member since) | ✅ |
 | English or Italian interface | ✅ |
 | Per-channel permissions: hidden channels, read-only channels, voice channels you cannot join | ✅ |
@@ -68,6 +68,7 @@ in the top bar or on the login screen, or `--lang it`).
 | Push-to-talk (also with Rico in the background), noise suppression to choose (Standard, RNNoise, DPDFNet 16 kHz; RNNoise takes over when the computer cannot keep up with DPDFNet, from 0.20.0), echo cancellation, automatic gain, verification code per person | ✅ from 0.19.0 |
 | Moderation from the user card (mute, deafen, move, disconnect, timeout, kick, ban) with permissions and confirmation | ✅ tested on Discord |
 | Replying, reacting, uploading files (drag and drop), editing and deleting your messages, going to the replied message | ✅ tested on Discord |
+| Pinned messages of a channel: the list, and going to the message however old it is | 🧪 from 0.22.0, tested in the demo, not yet on Discord |
 | Attach button with the system's file dialog | ✅ |
 | Right-click menu on messages (react, reply, edit, copy text, link or ID, delete) | ✅ |
 | Selecting part of a message's text with the mouse and copying it (Ctrl+C), as on Discord | ✅ from 0.20.0 (not in messages with server emojis) |
@@ -183,7 +184,7 @@ The full list, in order and with the reasons, is in
 
 - **Features**: animated avatars; blocking people, nicknames for
   friends, invites;
-  threads, forums, pins, search; stickers and bot commands; the webcam on
+  threads, forums, search, pinning messages; stickers and bot commands; the webcam on
   Linux;
   server management; the terminal interface at the level of the
   graphical one.

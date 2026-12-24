@@ -11,7 +11,9 @@ use reqwest::{
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 
-use super::models::{Channel, Emoji, GifResult, GuildNotifySettings, Message, User, UserProfile};
+use super::models::{
+    Channel, Emoji, GifResult, GuildNotifySettings, Message, PinsPage, User, UserProfile, MAX_PINS_PAGE,
+};
 use super::USER_AGENT;
 
 const API: &str = "https://discord.com/api/v10";
@@ -378,6 +380,24 @@ impl Rest {
             path.push_str(before);
         }
         self.call(Method::GET, &path, None).await
+    }
+
+    /// The messages around `message_id`, that one included if it still
+    /// exists (newest first).
+    pub async fn messages_around(&self, channel_id: &str, message_id: &str) -> Result<Vec<Message>> {
+        if !crate::media::valid_id(channel_id) || !crate::media::valid_id(message_id) {
+            bail!("invalid id");
+        }
+        let path = format!("/channels/{channel_id}/messages?limit={HISTORY_PAGE}&around={message_id}");
+        self.call(Method::GET, &path, None).await
+    }
+
+    /// Pinned messages of a channel, the latest pinned first, or the ones
+    /// pinned before `before` (the `pinned_at` of the last one received).
+    /// Asked only when the user opens the panel.
+    pub async fn pins(&self, channel_id: &str, before: Option<&str>) -> Result<PinsPage> {
+        self.call(Method::GET, &pins_path(channel_id, before)?, None)
+            .await
     }
 
     /// Trending GIFs (empty `query`) or search results, in the small format
@@ -794,6 +814,19 @@ fn reaction_path(e: &Emoji) -> Option<String> {
 }
 
 /// Encodes text for a query string (RFC 3986: only unreserved characters stay as they are).
+fn pins_path(channel_id: &str, before: Option<&str>) -> Result<String> {
+    if !crate::media::valid_id(channel_id) {
+        bail!("invalid id");
+    }
+    let mut path = format!("/channels/{channel_id}/messages/pins?limit={MAX_PINS_PAGE}");
+    if let Some(before) = before {
+        chrono::DateTime::parse_from_rfc3339(before).context("invalid date")?;
+        path.push_str("&before=");
+        path.push_str(&encode_query(before));
+    }
+    Ok(path)
+}
+
 fn encode_query(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -809,6 +842,32 @@ fn encode_query(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pins_requests_and_answers() {
+        assert_eq!(
+            pins_path("12", None).unwrap(),
+            "/channels/12/messages/pins?limit=50"
+        );
+        assert_eq!(
+            pins_path("12", Some("2026-12-01T10:00:00.5+00:00")).unwrap(),
+            "/channels/12/messages/pins?limit=50&before=2026-12-01T10%3A00%3A00.5%2B00%3A00"
+        );
+        // Values from outside never change the address.
+        assert!(pins_path("12/../3", None).is_err());
+        assert!(pins_path("12", Some("x&limit=1")).is_err());
+
+        // A pin that cannot be read is skipped, the others stay.
+        let page: PinsPage = serde_json::from_str(
+            r#"{"items": [{"pinned_at": "x"}, 3, {"pinned_at": "2026-12-01T10:00:00+00:00",
+                "message": {"id": "1", "channel_id": "12", "author": {"id": "2", "username": "a"}}}],
+                "has_more": true}"#,
+        )
+        .unwrap();
+        assert_eq!((page.items.len(), page.has_more), (1, true));
+        let empty: PinsPage = serde_json::from_str(r#"{"items": null}"#).unwrap();
+        assert!(empty.items.is_empty() && !empty.has_more);
+    }
+
     #[test]
     fn friend_usernames() {
         assert_eq!(

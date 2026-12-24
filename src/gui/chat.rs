@@ -46,10 +46,20 @@ impl Gui {
         ]
         .spacing(12)
         .align_y(Vertical::Center);
+        header_row = header_row.push(space::horizontal());
+        if self.can_see_pins(&channel_id) {
+            header_row = header_row.push(voice::control_button(
+                &icons::PIN,
+                style::Control::On,
+                t("Pinned messages", "Messaggi fissati").into(),
+                Some(Message::TogglePins),
+                30.0,
+            ));
+        }
         // In a server: the button that shows or hides its members.
         if self.store.channel_guild.contains_key(&channel_id) {
             let shown = self.settings.member_list;
-            header_row = header_row.push(space::horizontal()).push(voice::control_button(
+            header_row = header_row.push(voice::control_button(
                 &icons::PEOPLE,
                 style::Control::On,
                 if shown {
@@ -113,6 +123,9 @@ impl Gui {
         // (as on Discord) and no GIF, emoji or send buttons.
         let can_send = self.store.can_send(&channel_id);
         let mut bars = Column::new().spacing(4);
+        if self.store.is_detached(&channel_id) {
+            bars = bars.push(old_messages_bar());
+        }
         if can_send {
             if let Some(p) = self.mention.as_ref().filter(|p| !p.items.is_empty()) {
                 bars = bars.push(mention::view(p));
@@ -470,6 +483,28 @@ pub(super) fn person_menu<'a>(
         guild_id: guild_id.clone(),
         at,
     })
+    .into()
+}
+
+/// Shown while the list is an old part of the history.
+fn old_messages_bar<'a>() -> Element<'a, Message> {
+    container(
+        row![
+            text(t(
+                "You are looking at older messages.",
+                "Stai guardando messaggi vecchi."
+            ))
+            .size(12)
+            .color(pal::muted()),
+            space::horizontal(),
+            button(text(t("Back to the latest", "Torna agli ultimi")).size(12))
+                .on_press(Message::BackToLatest)
+                .padding([4, 10])
+                .style(ghost),
+        ]
+        .align_y(Vertical::Center),
+    )
+    .padding([2, 6])
     .into()
 }
 

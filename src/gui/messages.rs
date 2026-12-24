@@ -15,6 +15,10 @@ impl Gui {
         let Some(client) = self.rest.clone() else {
             return Task::none();
         };
+        // Looking at old messages is not reading the latest ones.
+        if self.store.is_detached(&channel_id) {
+            return Task::none();
+        }
         let Some(latest) = self.store.latest_message(&channel_id) else {
             return Task::none();
         };
@@ -108,8 +112,9 @@ impl Gui {
     }
 
     /// Goes to a message of the open channel: at once if it is loaded,
-    /// otherwise after loading older pages (at most [`JUMP_PAGES`]).
-    pub(super) fn jump_to(&mut self, message_id: String) -> Task<Message> {
+    /// otherwise after loading at most `pages` older pages, then by loading
+    /// only the messages around it.
+    pub(super) fn jump_to(&mut self, message_id: String, pages: u8) -> Task<Message> {
         let Some(channel_id) = self.store.current.clone() else {
             return Task::none();
         };
@@ -128,13 +133,13 @@ impl Gui {
         self.jump = Some(Jump {
             channel_id: channel_id.clone(),
             message_id,
-            pages_left: JUMP_PAGES,
+            pages_left: pages,
         });
         self.continue_jump(&channel_id)
     }
 
     /// After a page of history: the message looked for is there, or one
-    /// more page is loaded, or the search ends.
+    /// more page is loaded, or the messages around it.
     pub(super) fn continue_jump(&mut self, channel_id: &str) -> Task<Message> {
         let Some(jump) = self.jump.as_mut().filter(|j| j.channel_id == channel_id) else {
             return Task::none();
@@ -149,26 +154,122 @@ impl Gui {
             self.jump = None;
             return self.show_message(id);
         }
-        // The demo has no older pages to load.
-        let before = self.store.older_cursor(channel_id).filter(|_| !self.demo);
+        // A page is on its way: we go on when it arrives.
+        if self.store.loading.contains(channel_id) {
+            return Task::none();
+        }
+        // The demo has no older pages to load. Older pages do not help
+        // with a message newer than the ones loaded.
+        let before = self.store.older_cursor(channel_id).filter(|first| {
+            !self.demo && crate::discord::models::cmp_snowflake(&jump.message_id, first).is_lt()
+        });
         match before {
             Some(before) if jump.pages_left > 0 => {
                 jump.pages_left -= 1;
                 self.fetch_history(channel_id.to_string(), Some(before))
             }
             _ => {
-                self.jump = None;
-                self.status = Some((
-                    t(
-                        "The original message is too far back or no longer exists.",
-                        "Il messaggio originale è troppo indietro o non esiste più.",
-                    )
-                    .to_string(),
-                    true,
-                ));
-                Task::none()
+                let message_id = jump.message_id.clone();
+                self.fetch_around(channel_id.to_string(), message_id)
             }
         }
+    }
+
+    /// Asks the messages around one that is too far back to scroll to.
+    fn fetch_around(&mut self, channel_id: String, message_id: String) -> Task<Message> {
+        if !self.store.can(
+            &channel_id,
+            permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
+        ) {
+            self.jump = None;
+            return Task::none();
+        }
+        if self.demo {
+            let result = Ok(crate::demo::around(&channel_id, &message_id));
+            return self.around_loaded(&channel_id, &message_id, result);
+        }
+        let Some(client) = self.rest.clone() else {
+            return Task::none();
+        };
+        if !self.store.begin_loading(&channel_id) {
+            return Task::none();
+        }
+        let epoch = self.store.history_epoch(&channel_id);
+        let (c, m) = (channel_id.clone(), message_id.clone());
+        Task::perform(
+            async move {
+                client
+                    .messages_around(&channel_id, &message_id)
+                    .await
+                    .map_err(|e| format!("{e:#}"))
+            },
+            move |result| Message::AroundLoaded {
+                channel_id: c.clone(),
+                message_id: m.clone(),
+                epoch,
+                result,
+            },
+        )
+    }
+
+    /// The messages around the one looked for take the place of the list.
+    fn around_loaded(
+        &mut self,
+        channel_id: &str,
+        message_id: &str,
+        result: Result<Vec<DMessage>, String>,
+    ) -> Task<Message> {
+        // Another channel or another message meanwhile: this one is not wanted.
+        let wanted = |j: &Jump| j.channel_id == channel_id && j.message_id == message_id;
+        if !self.jump.as_ref().is_some_and(wanted) {
+            self.store.history_failed(channel_id);
+            return self.continue_jump(channel_id);
+        }
+        self.jump = None;
+        let error = match result {
+            Ok(batch) => {
+                if self.store.show_around(channel_id, message_id, batch) {
+                    self.hovered = None;
+                    return Task::batch([self.request_previews(), self.show_message(message_id.to_string())]);
+                }
+                t("The message no longer exists.", "Il messaggio non esiste più.").to_string()
+            }
+            Err(e) => tf!("Message not loaded: {e}", "Messaggio non caricato: {e}"),
+        };
+        self.store.history_failed(channel_id);
+        self.status = Some((error, true));
+        Task::none()
+    }
+
+    /// From an old part of the history back to the latest messages.
+    pub(super) fn back_to_latest(&mut self) -> Task<Message> {
+        let Some(channel_id) = self.store.current.clone() else {
+            return Task::none();
+        };
+        if !self.store.leave_detached(&channel_id) {
+            return Task::none();
+        }
+        self.jump = None;
+        self.highlight = None;
+        self.hovered = None;
+        let bottom =
+            iced::widget::operation::snap_to(messages_id(), scrollable::RelativeOffset { x: 0.0, y: 0.0 });
+        if self.demo {
+            for (c, mut list) in crate::demo::messages() {
+                if c == channel_id {
+                    list.reverse();
+                    self.store.apply_history(&c, false, list);
+                }
+            }
+            return Task::batch([bottom, self.request_previews()]);
+        }
+        let latest = self.store.latest_message(&channel_id);
+        self.store.mark_read(&channel_id, latest.as_deref());
+        Task::batch([
+            bottom,
+            self.ack(channel_id.clone()),
+            self.fetch_history(channel_id, None),
+        ])
     }
 
     /// Scrolls to a loaded message and highlights it for a moment.
@@ -177,7 +278,10 @@ impl Gui {
         let id = message_id.clone();
         Task::batch([
             jump::offset_of(messages_id(), &message_id).map(Message::JumpOffset),
-            Task::perform(tokio::time::sleep(HIGHLIGHT), move |()| Message::EndHighlight(id)),
+            Task::future(async move {
+                tokio::time::sleep(HIGHLIGHT).await;
+                Message::EndHighlight(id)
+            }),
         ])
     }
 
@@ -192,6 +296,7 @@ impl Gui {
             return Task::none();
         }
         let older = before.is_some();
+        let epoch = self.store.history_epoch(&channel_id);
         let id = channel_id.clone();
         Task::perform(
             async move {
@@ -203,6 +308,7 @@ impl Gui {
             move |result| Message::History {
                 channel_id: id.clone(),
                 older,
+                epoch,
                 result,
             },
         )
@@ -374,6 +480,8 @@ impl Gui {
             }
         }
         self.status = None;
+        // What we send goes after the latest messages: they are shown.
+        let latest = self.back_to_latest();
         let bottom =
             iced::widget::operation::snap_to(messages_id(), scrollable::RelativeOffset { x: 0.0, y: 0.0 });
 
@@ -409,7 +517,7 @@ impl Gui {
                 })
                 .collect();
             self.store.insert_message(msg);
-            return Task::batch([bottom, self.request_previews()]);
+            return Task::batch([latest, bottom, self.request_previews()]);
         }
         let Some(client) = self.rest.clone() else {
             return Task::none();
@@ -785,10 +893,25 @@ impl Gui {
     /// The messages messages of `Gui::handle`.
     pub(super) fn handle_messages(&mut self, message: Message) -> Task<Message> {
         match message {
+            // Asked for a list that is no longer there.
+            Message::History {
+                channel_id, epoch, ..
+            } if epoch != self.store.history_epoch(&channel_id) => {}
+            Message::AroundLoaded {
+                channel_id, epoch, ..
+            } if epoch != self.store.history_epoch(&channel_id) => {}
+            Message::AroundLoaded {
+                channel_id,
+                message_id,
+                result,
+                ..
+            } => return self.around_loaded(&channel_id, &message_id, result),
+            Message::BackToLatest => return self.back_to_latest(),
             Message::History {
                 channel_id,
                 older,
                 result,
+                ..
             } => match result {
                 Ok(batch) => {
                     self.store.apply_history(&channel_id, older, batch);
@@ -987,7 +1110,7 @@ impl Gui {
                     }
                 }
             }
-            Message::JumpToMessage(id) => return self.jump_to(id),
+            Message::JumpToMessage(id) => return self.jump_to(id, JUMP_PAGES),
             Message::JumpOffset(y) => {
                 return iced::widget::operation::scroll_to(
                     messages_id(),

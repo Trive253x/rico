@@ -60,6 +60,12 @@ pub struct Store {
     pub loading: HashSet<String>,
     /// Channels whose whole history we already have.
     pub exhausted: HashSet<String>,
+    /// The open channel, while it shows an old part of its history (around
+    /// a message we went to) and not its latest messages.
+    detached: Option<String>,
+    /// Counts when a channel's loaded messages are thrown away or replaced:
+    /// a page asked before that no longer fits.
+    epochs: HashMap<String, u64>,
     pub unread: HashSet<String>,
     /// Open channel.
     pub current: Option<String>,
@@ -263,7 +269,10 @@ impl Store {
 
         self.messages.clear();
         self.exhausted.clear();
-        self.loading.clear();
+        self.detached = None;
+        for c in self.loading.drain() {
+            *self.epochs.entry(c).or_default() += 1;
+        }
         self.typing.clear();
         self.current.clone()
     }
@@ -495,6 +504,11 @@ impl Store {
     /// Without the permission to read the history only new messages are
     /// shown (as on Discord): nothing is asked.
     pub fn open(&mut self, channel_id: &str) -> bool {
+        // An old part of a history is not kept: the channel opens again on
+        // its latest messages.
+        if let Some(c) = self.detached.take() {
+            self.drop_history(&c);
+        }
         let latest = self.latest_message(channel_id);
         self.mark_read(channel_id, latest.as_deref());
         self.current = Some(channel_id.to_string());
@@ -1037,6 +1051,61 @@ impl Store {
             .map(|m| m.id.clone())
     }
 
+    fn drop_history(&mut self, channel_id: &str) {
+        self.messages.remove(channel_id);
+        self.exhausted.remove(channel_id);
+        self.loading.remove(channel_id);
+        *self.epochs.entry(channel_id.to_string()).or_default() += 1;
+    }
+
+    /// To compare when a page of history arrives with when it was asked.
+    pub fn history_epoch(&self, channel_id: &str) -> u64 {
+        self.epochs.get(channel_id).copied().unwrap_or_default()
+    }
+
+    /// The channel shows an old part of its history, not the latest messages.
+    pub fn is_detached(&self, channel_id: &str) -> bool {
+        self.detached.as_deref() == Some(channel_id)
+    }
+
+    /// Shows the messages around `message_id` (from newest to oldest) in
+    /// place of the ones loaded. `false`, and nothing changes, if that
+    /// message is not among them or the channel is no longer open.
+    pub fn show_around(&mut self, channel_id: &str, message_id: &str, mut batch: Vec<Message>) -> bool {
+        self.loading.remove(channel_id);
+        batch.retain(|m| m.channel_id == channel_id);
+        if self.current.as_deref() != Some(channel_id) || !batch.iter().any(|m| m.id == message_id) {
+            return false;
+        }
+        for m in &batch {
+            self.remember_users(m);
+        }
+        let latest = self.latest_message(channel_id);
+        self.drop_history(channel_id);
+        batch.sort_by(|a, b| cmp_snowflake(&a.id, &b.id));
+        let reaches_end = latest.is_some_and(|l| batch.iter().any(|m| m.id == l));
+        self.detached = (!reaches_end).then(|| channel_id.to_string());
+        self.messages.insert(channel_id.to_string(), batch);
+        true
+    }
+
+    /// Leaves the old part of the history: the latest messages are to be
+    /// downloaded. The empty list keeps those that arrive meanwhile.
+    pub fn leave_detached(&mut self, channel_id: &str) -> bool {
+        if !self.is_detached(channel_id) {
+            return false;
+        }
+        self.detached = None;
+        self.drop_history(channel_id);
+        self.messages.insert(channel_id.to_string(), Vec::new());
+        true
+    }
+
+    /// The author of a message seen outside the history (a pin).
+    pub fn remember_author(&mut self, m: &Message) {
+        self.remember_users(m);
+    }
+
     /// Applies a page of history (it comes from newest to oldest).
     pub fn apply_history(&mut self, channel_id: &str, older: bool, mut batch: Vec<Message>) {
         self.loading.remove(channel_id);
@@ -1087,6 +1156,10 @@ impl Store {
             list.retain(|(uid, _, _)| uid != &m.author.id);
         }
         self.bump_dm(&m.channel_id, &m.id);
+        // After an old part of the history it would seem to follow it.
+        if self.is_detached(&m.channel_id) {
+            return false;
+        }
 
         // If the channel was never opened nothing is kept: when it is opened
         // the whole history is downloaded anyway.
@@ -2060,5 +2133,42 @@ mod tests {
         let msg = crate::demo::local_message(&last, None, "ehi", None);
         store.insert_message(msg);
         assert_eq!(store.dms[0].id, last);
+    }
+
+    #[test]
+    fn an_old_part_of_the_history() {
+        let mut s = Store::demo();
+        s.open("1001");
+        let latest = s.latest_message("1001").unwrap();
+        s.bump_channel("1001", &latest);
+        let old = crate::demo::OLD_PIN;
+        let batch = crate::demo::around("1001", old);
+        // Without the message, or for a channel no longer open: nothing changes.
+        assert!(!s.show_around("1001", "1", batch.clone()));
+        assert!(!s.show_around("1003", old, batch.clone()));
+        assert!(!s.is_detached("1001"));
+
+        assert!(s.show_around("1001", old, batch));
+        assert!(s.is_detached("1001"));
+        let n = s.messages["1001"].len();
+        // The read position never goes back to an old message.
+        assert_eq!(s.latest_message("1001").as_deref(), Some(latest.as_str()));
+        // A new message does not follow the old ones, but is the latest.
+        let mut new = crate::demo::local_message("1001", None, "new", None);
+        new.id = "60100".into();
+        assert!(!s.insert_message(new));
+        assert_eq!(s.messages["1001"].len(), n);
+        assert_eq!(s.latest_message("1001").as_deref(), Some("60100"));
+        // Another channel: the old part is not kept.
+        s.open("1003");
+        assert!(!s.messages.contains_key("1001"));
+        assert!(s.open("1001"), "the history is asked again");
+
+        // Around a message near the end: the latest are there too.
+        s.apply_history("1001", false, crate::demo::around("1001", old));
+        let end = s.messages["1001"].last().unwrap().id.clone();
+        s.bump_channel("1001", &end);
+        assert!(s.show_around("1001", old, crate::demo::around("1001", old)));
+        assert!(!s.is_detached("1001"));
     }
 }

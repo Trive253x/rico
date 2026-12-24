@@ -114,6 +114,8 @@ Base `https://discord.com/api/v10` (`discord/rest.rs`); on 429 it waits
 |---|---|
 | `GET /users/@me` | checking a pasted token |
 | `GET /channels/{id}/messages?limit=50[&before=]` | history |
+| `GET /channels/{id}/messages?limit=50&around=` | going to a message far back (a pin, the message a reply answers), only on a click |
+| `GET /channels/{id}/messages/pins?limit=50[&before=]` | pinned messages, only when the panel is opened: `{"items": [{"pinned_at", "message"}], "has_more"}`, the latest pinned first; `before` is the last `pinned_at`. From Discord's documentation, to verify on Discord |
 | `GET /users/{id}/profile?with_mutual_guilds=false&with_mutual_friends=false[&guild_id=]` | profile card, only when it is opened; with `guild_id` it also has `guild_member` (nickname, server avatar and banner, roles, `joined_at`) and `guild_member_profile` (server bio, pronouns) |
 | `GET /streams/guild:{guild}:{channel}:{user}/preview` | Go Live preview, only when the user opens it: `{"url"}` pointing to `cdn.discordapp.com/streams/…` (about 512×288), 404 while there is none |
 | `POST /channels/{id}/messages` | sending (with a `nonce`) |
@@ -365,7 +367,8 @@ microphone off), then (`gui/watch.rs`):
   are encrypted with DAVE as `VIDEO`/`H264` and sent as for Go Live.
   Turning it off: op 12 with `video_ssrc: 0`, then `self_video: false`.
 - Verified against the test server (`voice/mock.rs`: our webcam's frames
-  arrive end-to-end encrypted and stop when it is off); not yet on Discord.
+  arrive end-to-end encrypted and stop when it is off) and on Discord by the
+  owner (2026-12-23).
 
 ## Streaming our screen (Go Live)
 

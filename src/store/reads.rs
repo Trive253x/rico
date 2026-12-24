@@ -261,7 +261,11 @@ impl Store {
 
     /// The newest message we know in a channel.
     pub fn latest_message(&self, channel_id: &str) -> Option<String> {
-        if let Some(m) = self.messages.get(channel_id).and_then(|l| l.last()) {
+        let list = self
+            .messages
+            .get(channel_id)
+            .filter(|_| !self.is_detached(channel_id));
+        if let Some(m) = list.and_then(|l| l.last()) {
             return Some(m.id.clone());
         }
         self.guild_of(channel_id)

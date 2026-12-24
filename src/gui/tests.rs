@@ -2237,3 +2237,86 @@ fn a_stream_we_cannot_watch_does_not_open_the_call() {
     assert!(!gui.call_shown());
     assert!(gui.status.as_ref().is_some_and(|(_, error)| *error));
 }
+
+#[test]
+fn pinned_messages_in_the_demo() {
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let _ = gui.update(Message::TogglePins);
+    assert_eq!(gui.pins_shown(), Some("1001"));
+    assert_eq!(gui.pins.rows.len(), 3);
+    assert!(gui.popup_open());
+    let _ = gui.view();
+
+    // A pin among the loaded messages: the list stays.
+    let _ = gui.update(Message::OpenPin("60003".into()));
+    assert!(gui.pins_shown().is_none());
+    assert_eq!(gui.highlight.as_deref(), Some("60003"));
+    assert!(!gui.store.is_detached("1001"));
+
+    // An old one: the messages around it, and a way back.
+    let old = crate::demo::OLD_PIN;
+    let _ = gui.update(Message::OpenPin(old.into()));
+    assert!(gui.store.is_detached("1001"));
+    assert_eq!(gui.highlight.as_deref(), Some(old));
+    assert!(gui.store.find_message("1001", old).is_some());
+    assert!(gui.store.find_message("1001", "60003").is_none());
+    let _ = gui.view();
+    let _ = gui.update(Message::BackToLatest);
+    assert!(!gui.store.is_detached("1001"));
+    assert!(gui.store.find_message("1001", "60003").is_some());
+
+    // Writing from there goes back to the latest messages first.
+    let _ = gui.update(Message::OpenPin(old.into()));
+    let _ = gui.update(Message::ComposerChanged("Hello".into()));
+    let _ = gui.update(Message::Send);
+    assert!(!gui.store.is_detached("1001"));
+    let list = &gui.store.messages["1001"];
+    assert_eq!(list.last().unwrap().content, "Hello");
+    assert!(list.iter().any(|m| m.id == "60003"));
+
+    // A deleted message leaves the panel; another channel closes it.
+    let _ = gui.update(Message::TogglePins);
+    gui.pins.forget("60003");
+    assert_eq!(gui.pins.rows.len(), 2);
+    let _ = gui.update(Message::OpenChannel("1003".into()));
+    assert!(gui.pins_shown().is_none());
+    let _ = gui.update(Message::TogglePins);
+    assert!(gui.pins.rows.is_empty() && gui.pins_shown().is_some());
+    let _ = gui.view();
+}
+
+#[test]
+fn no_pins_without_the_permission() {
+    let mut gui = demo();
+    // Hidden from us: neither the panel nor the request.
+    gui.store.current = Some("1005".into());
+    let _ = gui.update(Message::TogglePins);
+    assert!(!gui.pins.open && gui.pins_shown().is_none());
+}
+
+#[test]
+fn late_pages_do_not_mix_with_another_list() {
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let epoch = gui.store.history_epoch("1001");
+    let _ = gui.update(Message::OpenPin(crate::demo::OLD_PIN.into()));
+    let shown = gui.store.messages["1001"].len();
+    // A page asked before the jump.
+    let late = crate::demo::local_message("1001", None, "late", None);
+    let _ = gui.update(Message::History {
+        channel_id: "1001".into(),
+        older: true,
+        epoch,
+        result: Ok(vec![late]),
+    });
+    assert_eq!(gui.store.messages["1001"].len(), shown);
+    // Answers of a pins request that is no longer the last one.
+    let _ = gui.update(Message::TogglePins);
+    let rows = gui.pins.rows.len();
+    let _ = gui.update(Message::PinsLoaded {
+        request: gui.pins.request() + 1,
+        result: Err("late".into()),
+    });
+    assert_eq!(gui.pins.rows.len(), rows);
+}

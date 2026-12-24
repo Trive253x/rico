@@ -4,7 +4,7 @@
 use chrono::{Duration, Local};
 use serde_json::json;
 
-use crate::discord::models::{Embed, GifResult, Message, Ready, User};
+use crate::discord::models::{Embed, GifResult, Message, Pin, PinsPage, Ready, User};
 
 pub const UNREAD_CHANNEL: &str = "1003";
 pub const DEMO_IMAGE_URL: &str = "demo://gui-preview.png";
@@ -291,6 +291,62 @@ pub fn messages() -> Vec<(String, Vec<Message>)> {
         (UNREAD_CHANNEL.to_string(), help),
         ("5001".to_string(), dm),
     ]
+}
+
+/// An old pin of the demo, far from the messages loaded.
+pub const OLD_PIN: &str = "50010";
+
+/// Old messages of `#general`, reached only from their pin (oldest first).
+fn old_messages() -> Vec<Message> {
+    let giulia = user("901", "giulia.dev", "Giulia");
+    let marco = user("902", "marco_ops", "Marco");
+    (0..20u64)
+        .map(|i| {
+            let (who, line) = match i {
+                10 => (
+                    &giulia,
+                    "Channel rules: be kind, no spam, search before asking 🙂",
+                ),
+                _ if i % 2 == 0 => (&giulia, "Moving the old forum's threads here"),
+                _ => (&marco, "Thanks, one less site to keep up"),
+            };
+            msg(50000 + i, "1001", who, 200 * 24 * 60 - i as i64, line)
+        })
+        .collect()
+}
+
+/// Pinned messages of a channel, the latest pinned first.
+pub fn pins(channel_id: &str) -> PinsPage {
+    let ids = ["60006", "60003", OLD_PIN];
+    let all: Vec<Message> = messages()
+        .into_iter()
+        .filter(|(c, _)| c == channel_id)
+        .flat_map(|(_, l)| l)
+        .chain(old_messages().into_iter().filter(|m| m.channel_id == channel_id))
+        .collect();
+    PinsPage {
+        items: ids
+            .iter()
+            .filter_map(|id| all.iter().find(|m| m.id == *id))
+            .map(|m| Pin {
+                pinned_at: m.timestamp.clone(),
+                message: m.clone(),
+            })
+            .collect(),
+        has_more: false,
+    }
+}
+
+/// The messages around an old one (newest first), as Discord gives them.
+pub fn around(channel_id: &str, message_id: &str) -> Vec<Message> {
+    let list = old_messages();
+    if !list
+        .iter()
+        .any(|m| m.channel_id == channel_id && m.id == message_id)
+    {
+        return Vec::new();
+    }
+    list.into_iter().rev().collect()
 }
 
 const DEMO_GIF_PAGE: &str = "https://klipy.com/gifs/ferris-demo-";

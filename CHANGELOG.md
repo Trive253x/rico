@@ -7,8 +7,20 @@ next pull requests add their entries to the same "unreleased" section, which
 gets its date from the first pull request of the following cycle. Numbers in
 brackets are pull requests.
 
-## 0.21.1 — unreleased
+## 0.22.0 — unreleased
 
+- **Pinned messages**: the pin button in the header of a channel or a
+  conversation opens the list of its pinned messages (author, date, text,
+  files), the latest pinned first; a click goes to the message. The list is
+  asked to Discord only when it is opened, and again after a minute. Only to
+  read: pinning and unpinning are not there yet, nor the panel in the
+  terminal interface.
+- **Going to a message however old it is**: from a pin or from the line of a
+  reply. Before, a message more than 500 back was not reached; now Rico loads
+  the ones around it. While looking at old messages a bar says so, with a
+  button back to the latest; writing a message goes back by itself, and
+  nothing is marked as read in the meantime.
+- Webcams tried on Discord by the owner: they work (README).
 - Dependencies updated, the part of Dependabot's pull request #124 that
   needs no change to the code (all 27 updates together do not build):
   `base64` 0.22 → 0.23, `qrcode` 0.14 → 0.15 (QR login), `rfd` 0.15 → 0.16

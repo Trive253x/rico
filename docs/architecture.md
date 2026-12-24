@@ -72,6 +72,7 @@ src/
 │   ├── people.rs           profiles, right-click menus, moderation, status
 │   ├── context.rs          right-click menus: message, person, server icon
 │   ├── jump.rs             going to a message of the open channel (replies)
+│   ├── pins.rs             the panel with the channel's pinned messages
 │   ├── members.rs          the member column, in four styles
 │   ├── presence.rs         our status and custom status menu
 │   ├── updates.rs          in-app updates: state, top bar, Settings › About
