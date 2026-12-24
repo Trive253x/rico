@@ -73,6 +73,8 @@ src/
 │   ├── context.rs          right-click menus: message, person, server icon
 │   ├── jump.rs             going to a message of the open channel (replies)
 │   ├── pins.rs             the panel with the channel's pinned messages
+│   ├── search.rs           the panel to search the messages
+│   ├── found.rs            rows and frame shared by those two panels
 │   ├── members.rs          the member column, in four styles
 │   ├── presence.rs         our status and custom status menu
 │   ├── updates.rs          in-app updates: state, top bar, Settings › About

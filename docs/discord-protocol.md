@@ -116,6 +116,8 @@ Base `https://discord.com/api/v10` (`discord/rest.rs`); on 429 it waits
 | `GET /channels/{id}/messages?limit=50[&before=]` | history |
 | `GET /channels/{id}/messages?limit=50&around=` | going to a message far back (a pin, the message a reply answers), only on a click |
 | `GET /channels/{id}/messages/pins?limit=50[&before=]` | pinned messages, only when the panel is opened: `{"items": [{"pinned_at", "message"}], "has_more"}`, the latest pinned first; `before` is the last `pinned_at`. From Discord's documentation, to verify on Discord |
+| `GET /guilds/{g}/messages/search?limit=25[&channel_id=&include_nsfw=true][&content=][&has=][&max_id=]` | search, only with Enter or a click on a filter: `{"total_results", "messages": [[message]]}`, the newest first; the next page is asked with `max_id`. `include_nsfw` only for the channel that is open. While Discord indexes the place it answers 202 with code 110000 and `retry_after`: asked again at most 4 times in all. From Discord's documentation, to verify on Discord |
+| `GET /channels/{id}/messages/search` | the same in direct messages; not in the documentation, to verify on Discord |
 | `GET /users/{id}/profile?with_mutual_guilds=false&with_mutual_friends=false[&guild_id=]` | profile card, only when it is opened; with `guild_id` it also has `guild_member` (nickname, server avatar and banner, roles, `joined_at`) and `guild_member_profile` (server bio, pronouns) |
 | `GET /streams/guild:{guild}:{channel}:{user}/preview` | Go Live preview, only when the user opens it: `{"url"}` pointing to `cdn.discordapp.com/streams/…` (about 512×288), 404 while there is none |
 | `POST /channels/{id}/messages` | sending (with a `nonce`) |

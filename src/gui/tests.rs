@@ -2320,3 +2320,104 @@ fn late_pages_do_not_mix_with_another_list() {
     });
     assert_eq!(gui.pins.rows.len(), rows);
 }
+
+#[test]
+fn search_in_the_demo() {
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let _ = gui.update(Message::ToggleSearch);
+    assert!(gui.search_shown() && gui.popup_open());
+    // Typing asks nothing; Enter searches the whole server.
+    let _ = gui.update(Message::SearchInput("GATEWAY".into()));
+    assert!(gui.search.rows.is_empty());
+    let _ = gui.update(Message::SearchSubmit);
+    assert!(gui.search.rows.iter().all(|r| r.channel_id == "1003"));
+    assert!(gui.search.rows.iter().any(|r| r.message_id == "61001"));
+    let _ = gui.view();
+    // Only this channel: nothing here.
+    let _ = gui.update(Message::SearchOnlyChannel(true));
+    assert!(gui.search.rows.is_empty());
+    let _ = gui.view();
+    let _ = gui.update(Message::SearchOnlyChannel(false));
+
+    // A result in another channel opens it.
+    let _ = gui.update(Message::OpenResult {
+        channel_id: "1003".into(),
+        message_id: "61001".into(),
+    });
+    assert!(!gui.search_shown());
+    assert_eq!(gui.store.current.as_deref(), Some("1003"));
+    assert_eq!(gui.highlight.as_deref(), Some("61001"));
+    // Opened again, the results are still there; a deleted one goes away.
+    let _ = gui.update(Message::ToggleSearch);
+    let n = gui.search.rows.len();
+    assert!(n > 0);
+    gui.search.forget("61001");
+    assert_eq!(gui.search.rows.len(), n - 1);
+
+    // An old message, far from the loaded ones.
+    let _ = gui.update(Message::SearchInput("channel rules".into()));
+    let _ = gui.update(Message::SearchSubmit);
+    assert_eq!(gui.search.rows.len(), 1);
+    let _ = gui.update(Message::OpenResult {
+        channel_id: "1001".into(),
+        message_id: crate::demo::OLD_PIN.into(),
+    });
+    assert!(gui.store.is_detached("1001"));
+
+    // Another place: the search starts empty.
+    let _ = gui.update(Message::OpenChannel("5001".into()));
+    let _ = gui.update(Message::ToggleSearch);
+    assert!(gui.search.rows.is_empty());
+    let _ = gui.view();
+}
+
+#[test]
+fn search_results_are_checked() {
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let _ = gui.update(Message::ToggleSearch);
+    let _ = gui.update(Message::SearchHas(rest::Has::Image));
+    let page = |ids: &[(&str, &str)], total: u64| {
+        let messages = ids
+            .iter()
+            .map(|(id, c)| {
+                let mut m = crate::demo::local_message(c, None, "x", None);
+                m.id = (*id).to_string();
+                m
+            })
+            .collect();
+        Ok(Box::new(crate::discord::models::SearchPage {
+            messages,
+            total_results: total,
+            ..Default::default()
+        }))
+    };
+    let _ = gui.update(Message::SearchInput("nothing at all".into()));
+    let _ = gui.update(Message::SearchSubmit);
+    assert!(gui.search.rows.is_empty());
+    // A hidden channel, another server's, an unknown one: not shown.
+    let _ = gui.update(Message::SearchLoaded {
+        request: gui.search.request(),
+        result: page(&[("9", "1001"), ("8", "1005"), ("7", "2001"), ("6", "4242")], 4),
+    });
+    let ids = |g: &Gui| -> Vec<String> { g.search.rows.iter().map(|r| r.message_id.clone()).collect() };
+    assert_eq!(ids(&gui), ["9"]);
+    // An answer to an older search is ignored.
+    let _ = gui.update(Message::SearchLoaded {
+        request: gui.search.request() - 1,
+        result: page(&[("5", "1001")], 1),
+    });
+    assert_eq!(ids(&gui), ["9"]);
+    // Nor can a result open a channel we cannot see.
+    let _ = gui.update(Message::OpenResult {
+        channel_id: "1005".into(),
+        message_id: "8".into(),
+    });
+    assert_eq!(gui.store.current.as_deref(), Some("1001"));
+    // Where we cannot read there is no search.
+    let _ = gui.update(Message::CloseSearch);
+    gui.store.current = Some("1005".into());
+    let _ = gui.update(Message::ToggleSearch);
+    assert!(!gui.search_shown());
+}

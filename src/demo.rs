@@ -4,7 +4,8 @@
 use chrono::{Duration, Local};
 use serde_json::json;
 
-use crate::discord::models::{Embed, GifResult, Message, Pin, PinsPage, Ready, User};
+use crate::discord::models::{Embed, GifResult, Message, Pin, PinsPage, Ready, SearchPage, User};
+use crate::discord::rest::{Has, SearchQuery};
 
 pub const UNREAD_CHANNEL: &str = "1003";
 pub const DEMO_IMAGE_URL: &str = "demo://gui-preview.png";
@@ -334,6 +335,35 @@ pub fn pins(channel_id: &str) -> PinsPage {
             })
             .collect(),
         has_more: false,
+    }
+}
+
+/// Search in the demo messages, the newest first.
+pub fn search(q: &SearchQuery, channel_guild: &std::collections::HashMap<String, String>) -> SearchPage {
+    let words = q.content.to_lowercase();
+    let mut found: Vec<Message> = messages()
+        .into_iter()
+        .flat_map(|(_, l)| l)
+        .chain(old_messages())
+        .filter(|m| {
+            if q.only_channel {
+                m.channel_id == q.channel_id
+            } else {
+                channel_guild.get(&m.channel_id) == q.guild_id.as_ref()
+            }
+        })
+        .filter(|m| m.content.to_lowercase().contains(&words))
+        .filter(|m| match q.has {
+            Some(Has::Image | Has::File) => !m.attachments.is_empty(),
+            Some(Has::Link) => m.content.contains("https://"),
+            None => true,
+        })
+        .collect();
+    found.sort_by(|a, b| crate::discord::models::cmp_snowflake(&b.id, &a.id));
+    SearchPage {
+        total_results: found.len() as u64,
+        messages: found,
+        ..Default::default()
     }
 }
 
