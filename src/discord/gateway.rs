@@ -25,7 +25,7 @@ use super::models::{
     Channel, Guild, GuildDelete, GuildEmojisUpdate, GuildMemberUpdate, GuildMembersChunk,
     GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck, MessageDelete, MessageUpdate,
     PresenceUpdate, ReactionEvent, Ready, Relationship, StreamCreate, StreamDelete, StreamServerUpdate,
-    TypingStart, VoiceServerUpdate, VoiceState,
+    ThreadList, ThreadMember, ThreadMembersUpdate, TypingStart, VoiceServerUpdate, VoiceState,
 };
 use super::{send_json, tick_opt, zlib::ZlibStream};
 
@@ -49,6 +49,14 @@ pub enum GatewayEvent {
     /// A channel was created or changed (name, position, permissions).
     ChannelUpdate(Box<Channel>),
     ChannelDelete(Box<Channel>),
+    /// A thread was created or changed.
+    ThreadUpdate(Box<Channel>),
+    /// The active threads of some channels.
+    ThreadList(Box<ThreadList>),
+    /// Someone (maybe us) joined or left a thread.
+    ThreadMembers(Box<ThreadMembersUpdate>),
+    /// We are in this thread (its ID).
+    ThreadJoined(String),
     /// A role was created or changed (permissions).
     RoleUpdate(Box<GuildRoleUpdate>),
     RoleDelete(GuildRoleDelete),
@@ -260,14 +268,18 @@ fn command_payload(cmd: &GatewayCommand) -> serde_json::Value {
             pages,
         } => {
             let mut channels = serde_json::Map::new();
-            channels.insert(channel_id.clone(), json!(super::member_list::ranges(*pages)));
+            // No pages: the member list is hidden, only the rest is wanted.
+            if *pages > 0 {
+                channels.insert(channel_id.clone(), json!(super::member_list::ranges(*pages)));
+            }
             let mut subscriptions = serde_json::Map::new();
             subscriptions.insert(
                 guild_id.clone(),
                 json!({
                     "typing": true,
                     "activities": false,
-                    "threads": false,
+                    // The active threads (`THREAD_LIST_SYNC`) and their changes.
+                    "threads": true,
                     "channels": channels,
                 }),
             );
@@ -595,7 +607,23 @@ fn dispatch<E: From<GatewayEvent>>(
             Some(c) => GatewayEvent::ChannelUpdate(Box::new(c)),
             None => return Ok(()),
         },
-        "CHANNEL_DELETE" => match parse_event(name, d) {
+        "THREAD_CREATE" | "THREAD_UPDATE" => match parse_event(name, d) {
+            Some(c) => GatewayEvent::ThreadUpdate(Box::new(c)),
+            None => return Ok(()),
+        },
+        "THREAD_LIST_SYNC" => match parse_event(name, d) {
+            Some(l) => GatewayEvent::ThreadList(Box::new(l)),
+            None => return Ok(()),
+        },
+        "THREAD_MEMBERS_UPDATE" => match parse_event(name, d) {
+            Some(u) => GatewayEvent::ThreadMembers(Box::new(u)),
+            None => return Ok(()),
+        },
+        "THREAD_MEMBER_UPDATE" => match parse_event::<ThreadMember>(name, d) {
+            Some(ThreadMember { id: Some(id), .. }) => GatewayEvent::ThreadJoined(id),
+            _ => return Ok(()),
+        },
+        "CHANNEL_DELETE" | "THREAD_DELETE" => match parse_event(name, d) {
             Some(c) => GatewayEvent::ChannelDelete(Box::new(c)),
             None => return Ok(()),
         },
@@ -742,6 +770,14 @@ mod tests {
             p["d"]["subscriptions"]["100"]["channels"]["1001"],
             serde_json::json!([[0, 99], [100, 199]])
         );
+        assert_eq!(p["d"]["subscriptions"]["100"]["threads"], true);
+        // Member list hidden: only the threads.
+        let p = command_payload(&GatewayCommand::MemberList {
+            guild_id: "100".into(),
+            channel_id: "1001".into(),
+            pages: 0,
+        });
+        assert_eq!(p["d"]["subscriptions"]["100"]["channels"], serde_json::json!({}));
     }
 
     #[test]

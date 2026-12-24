@@ -28,7 +28,8 @@ these hold:
   with no reports of gaps or lag in the voice (DPDFNet, RTP timestamps, the
   1 ms timer).
 - **Embeds and spoilers**: done in 0.20.0 (animated avatars, the rest of 3.4, can wait).
-- **Threads** (3.8; forums can wait). Pinned messages and search: done in 0.22.0.
+- **Threads, pinned messages and search**: done in 0.22.0 (forums, 3.8, can
+  wait); to try on Discord, see section 2.
 
 The rest (3.6, 3.9–3.12, 4.2, 4.4) can come in 1.x.
 
@@ -45,6 +46,10 @@ Nothing open at the moment.
   to check on the owner's PC under load that it switches, and that the
   voice has no gaps afterwards.
 
+- **Threads** (0.22.0), tried only in the demo: that the joined ones appear
+  under their channel after the start and the others in the panel once a
+  channel of the server was opened (op 37 with `"threads": true`), joining,
+  leaving, writing, the archived ones, unread marks and mentions.
 - **Search** (0.22.0): in a server, in one channel and in direct messages
   (their address is not in Discord's documentation), tried only in the demo.
 - **Pinned messages** (0.22.0): the list, and going to an old pin, tried
@@ -61,7 +66,7 @@ replied message and the email login were tried by the owner on Discord
 |---|---|---|
 | 3.4 | Animated avatars; links in the message text clickable like the previews' (opening in the browser after asking is done for previews in 0.20.0); bots' markdown in cards (`**bold**`, `[text](url)` are shown as written, like in messages); cards and spoilers in the terminal interface (spoilers are hidden there as `▒`, cards not shown). Link previews, bot cards and spoilers are done (0.20.0). | S–M |
 | 3.6 | Joining a server with an invite; blocking people and nicknames for friends (the friends list and requests are done in 0.18.0). | S |
-| 3.8 | Threads and forums (then also their results in the search, left out today). Search by person, mention and date. Pinning and unpinning a message (needs `PIN_MESSAGES`); scrolling down from an old message towards the newer ones (today: a button back to the latest). The list of pinned messages and the search are done (0.22.0). | L |
+| 3.8 | Forums. Threads, what is missing: creating, renaming, archiving and closing one, the archived private ones, the notification settings of a single thread, the panel in the terminal interface. Search by person, mention and date. Pinning and unpinning a message (needs `PIN_MESSAGES`); scrolling down from an old message towards the newer ones (today: a button back to the latest). Threads, the list of pinned messages and the search are done (0.22.0). | L |
 | 3.9 | Stickers and bot commands (`/command`). | M |
 | 3.10 | The webcam on Linux (seeing the others' works everywhere; sending yours is done on Windows in 0.21.0). | M |
 | 3.11 | Server management: roles, channels, invites, server settings (today only moderation of members). | L |

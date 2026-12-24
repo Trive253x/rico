@@ -322,9 +322,16 @@ impl Gui {
                     } else {
                         None
                     };
+                    // Threads are a little to the right of their channel.
+                    let thread = matches!(k, 10..=12);
                     let item = button(line)
                         .width(Length::Fill)
-                        .padding([4, 8])
+                        .padding(Padding {
+                            top: 4.0,
+                            right: 8.0,
+                            bottom: 4.0,
+                            left: if thread { 24.0 } else { 8.0 },
+                        })
                         .style(list_item(selected || in_voice))
                         .on_press_maybe(press);
                     list = list.push(item);

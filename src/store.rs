@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use crate::discord::folders::{GuildFolders, SettingsSnapshot, StatusSettings};
-use crate::discord::member_list::{MemberList, MemberListUpdate};
+use crate::discord::member_list::MemberList;
 use crate::discord::models::{
     cmp_snowflake, kind, Channel, Emoji, Guild, GuildEmoji, GuildEmojisUpdate, GuildMember,
     GuildMemberUpdate, GuildMembersChunk, Message, MessageDelete, MessageUpdate, Reaction, ReactionEvent,
@@ -18,8 +18,10 @@ use crate::discord::rest::HISTORY_PAGE;
 use crate::permissions::{self, Base};
 
 mod friends;
+mod member_lists;
 mod mentions;
 mod reads;
+mod threads;
 
 pub use friends::{FriendPresence, FriendsTab, Relation, MAX_RELATIONS};
 pub use mentions::{Candidate, Tagged, MAX_CANDIDATES as MAX_MENTION_CANDIDATES};
@@ -77,8 +79,12 @@ pub struct Store {
     pub streaming: HashSet<String>,
     /// Microphone and sound of who is in a voice channel.
     pub voice_status: HashMap<String, VoiceFlags>,
-    /// Member list on the right, per server (only the channel we asked).
+    /// Member list on the right, per server (of the channel we asked).
     pub member_lists: HashMap<String, MemberList>,
+    /// The lists of its other channels, see `store/member_lists.rs`.
+    kept_lists: HashMap<String, Vec<MemberList>>,
+    /// The list of the open channel: (server, list ID).
+    wanted_list: Option<(String, String)>,
     /// Server profiles we know: (server, user) → nickname, avatar, roles.
     pub members: HashMap<(String, String), GuildMember>,
     /// Server folders from the account settings (`None` until they arrive:
@@ -240,6 +246,8 @@ impl Store {
         self.streaming.clear();
         self.voice_status.clear();
         self.member_lists.clear();
+        self.kept_lists.clear();
+        self.wanted_list = None;
         self.members.clear();
         // Our own member in each server comes aligned with `guilds`.
         for (g, members) in r.guilds.iter().zip(r.merged_members) {
@@ -300,7 +308,13 @@ impl Store {
         for v in std::mem::take(&mut g.voice_states) {
             self.apply_voice_state(&v, Some(&g.id));
         }
-        for c in &mut g.channels {
+        let parents: HashSet<String> = g.channels.iter().map(|c| c.id.clone()).collect();
+        g.threads.retain(|t| {
+            t.is_thread()
+                && !parents.contains(&t.id)
+                && t.parent_id.as_ref().is_some_and(|p| parents.contains(p))
+        });
+        for c in g.channels.iter_mut().chain(&mut g.threads) {
             c.guild_id = Some(g.id.clone());
             self.channel_guild.insert(c.id.clone(), g.id.clone());
             if let Some(n) = &c.name {
@@ -378,6 +392,9 @@ impl Store {
         self.users.insert(m.author.id.clone(), m.author.clone());
         for u in &m.mentions {
             self.users.entry(u.id.clone()).or_insert_with(|| u.clone());
+        }
+        if let (Some(t), Some(g)) = (&m.thread, self.channel_guild.get(&m.channel_id).cloned()) {
+            self.upsert_thread((**t).clone(), &g);
         }
         if let Some(member) = &m.member {
             let guild = m
@@ -557,10 +574,13 @@ impl Store {
         let Some(base) = self.base_of(g) else {
             return 0;
         };
-        match g.channels.iter().find(|c| c.id == channel_id) {
-            Some(c) => base.in_channel(&c.permission_overwrites),
-            None => 0,
+        if let Some(c) = g.channels.iter().find(|c| c.id == channel_id) {
+            return base.in_channel(&c.permission_overwrites);
         }
+        g.threads
+            .iter()
+            .find(|t| t.id == channel_id)
+            .map_or(0, |t| self.thread_permissions(&base, t))
     }
 
     /// We have all the permissions in `bits` in the channel.
@@ -609,6 +629,9 @@ impl Store {
     /// already there only needs the history; a new one also `ADD_REACTIONS`
     /// (as Discord checks).
     pub fn can_react(&self, channel_id: &str, message_id: &str, emoji: &Emoji) -> bool {
+        if !self.is_active(channel_id) {
+            return false;
+        }
         let base = permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY;
         let exists = self
             .find_message(channel_id, message_id)
@@ -626,6 +649,7 @@ impl Store {
         self.own_message(channel_id, message_id)
             .is_some_and(|m| matches!(m.kind, 0 | 19))
             && self.can_send(channel_id)
+            && self.is_active(channel_id)
     }
 
     /// A message of ours we can delete. Messages of others need
@@ -634,6 +658,8 @@ impl Store {
         self.own_message(channel_id, message_id)
             .is_some_and(|m| matches!(m.kind, 0 | 19))
             && self.can(channel_id, permissions::VIEW_CHANNEL)
+            // Not in a thread both closed and archived.
+            && (self.is_active(channel_id) || self.can_send(channel_id))
     }
 
     fn own_message(&self, channel_id: &str, message_id: &str) -> Option<&Message> {
@@ -740,6 +766,20 @@ impl Store {
         for g in &mut self.guilds {
             g.channels.retain(|x| x.id != c.id);
         }
+        // A thread, or the threads of the channel.
+        let threads: Vec<String> = self
+            .guilds
+            .iter()
+            .flat_map(|g| &g.threads)
+            .filter(|t| t.id == c.id || t.parent_id.as_ref() == Some(&c.id))
+            .map(|t| t.id.clone())
+            .collect();
+        for t in threads {
+            self.forget_thread(&t);
+            if self.current.as_ref() == Some(&t) {
+                self.current = None;
+            }
+        }
         self.dms.retain(|x| x.id != c.id);
         self.channel_guild.remove(&c.id);
         self.channel_names.remove(&c.id);
@@ -811,26 +851,7 @@ impl Store {
         self.streaming.retain(|u| voice.contains_key(u));
         self.voice_status.retain(|u, _| voice.contains_key(u));
         self.members.retain(|(g, _), _| g != guild_id);
-        self.member_lists.remove(guild_id);
-    }
-
-    /// Rows of a member list from the gateway: only for a server we know.
-    pub fn apply_member_list(&mut self, u: MemberListUpdate) {
-        let guild_id = u.guild_id.clone();
-        if self.guild(&guild_id).is_none() {
-            return;
-        }
-        let mut list = self
-            .member_lists
-            .remove(&guild_id)
-            .unwrap_or_else(|| MemberList::new(&guild_id));
-        let mut seen = Vec::new();
-        list.apply(u, |user, member| seen.push((user, member)));
-        for (user, member) in seen {
-            self.users.insert(user.id.clone(), user);
-            self.remember_member(&guild_id, member);
-        }
-        self.member_lists.insert(guild_id, list);
+        self.forget_member_lists(guild_id);
     }
 
     /// What we may do to `user_id` in a server, from our permissions and
@@ -978,7 +999,7 @@ impl Store {
                 online.push(row);
             }
         }
-        let mut list = MemberList::new(guild_id);
+        let mut list = MemberList::new(guild_id, "everyone");
         list.id = "everyone".into();
         list.member_count = (online.len() + offline.len()) as u64;
         list.online_count = online.len() as u64;
@@ -1146,7 +1167,7 @@ impl Store {
         let from_me = self.me_id() == Some(m.author.id.as_str());
         let in_current = self.current.as_deref() == Some(m.channel_id.as_str());
         if !in_current && !from_me {
-            if !self.is_muted(&m.channel_id) {
+            if !self.is_muted(&m.channel_id) && self.follows(&m.channel_id) {
                 self.unread.insert(m.channel_id.clone());
             }
             self.count_mention(&m);
@@ -1341,12 +1362,12 @@ impl Store {
         let Some(guild_id) = self.channel_guild.get(channel_id) else {
             return;
         };
-        if let Some(c) = self
-            .guilds
-            .iter_mut()
-            .find(|g| &g.id == guild_id)
-            .and_then(|g| g.channels.iter_mut().find(|c| c.id == channel_id))
-        {
+        if let Some(c) = self.guilds.iter_mut().find(|g| &g.id == guild_id).and_then(|g| {
+            g.channels
+                .iter_mut()
+                .chain(&mut g.threads)
+                .find(|c| c.id == channel_id)
+        }) {
             c.last_message_id = Some(message_id.to_string());
         }
     }
@@ -1381,11 +1402,12 @@ impl Store {
                 // Channels we cannot see are not shown (as on Discord). The
                 // base permissions are computed once for the whole server.
                 let base = self.base_of(g);
-                guild_rows(&g.channels, |c| {
+                let rows = guild_rows(&g.channels, |c| {
                     base.as_ref().is_some_and(|b| {
                         b.in_channel(&c.permission_overwrites) & permissions::VIEW_CHANNEL != 0
                     })
-                })
+                });
+                self.with_threads(rows, &g.threads)
             }
         }
     }

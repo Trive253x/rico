@@ -1,10 +1,169 @@
 //! The open conversation: the message list, each message's body (text, emojis, mentions, previews, replies) and the composer area.
 
 use super::*;
+use crate::discord::models::{THREAD_CREATED, THREAD_STARTER};
 use iced::widget::column;
 use std::collections::HashSet;
 
+/// How long the end of a cut line takes to fade out.
+const FADE: f32 = 40.0;
+/// Size of the name in the header, and of what follows it.
+const NAME: f32 = 14.0;
+const PLACE: f32 = 13.0;
+/// Between the parts of the header.
+const GAP: f32 = 12.0;
+
+/// How wide a text is on one line.
+fn line_width(content: &str, font: iced::Font, size: f32) -> f32 {
+    use iced::advanced::text::{Paragraph as _, Renderer as Measure, Text};
+    <iced::Renderer as Measure>::Paragraph::with_text(Text {
+        content,
+        bounds: iced::Size::INFINITE,
+        size: size.into(),
+        line_height: text::LineHeight::default(),
+        font,
+        align_x: text::Alignment::Left,
+        align_y: Vertical::Top,
+        shaping: Shaping::Advanced,
+        wrapping: text::Wrapping::None,
+    })
+    .min_width()
+}
+
+/// A name, and the place it is in if any, on one line as wide as it can be.
+/// What does not fit fades into the background on the right instead of
+/// being cut sharply, and the whole line comes up under the mouse.
+fn title_line<'a>(name: String, place: Option<String>) -> Element<'a, Message> {
+    let wanted = line_width(&name, BOLD, NAME)
+        + place
+            .as_deref()
+            .map_or(0.0, |p| GAP + line_width(p, iced::Font::DEFAULT, PLACE));
+    let line = iced::widget::responsive(move |room| {
+        let mut line = row![text(name.clone())
+            .size(NAME)
+            .font(BOLD)
+            .shaping(Shaping::Advanced)
+            .wrapping(text::Wrapping::None)]
+        .spacing(GAP)
+        .align_y(Vertical::Center);
+        if let Some(p) = place.clone() {
+            line = line.push(
+                text(p)
+                    .size(PLACE)
+                    .color(pal::muted())
+                    .shaping(Shaping::Advanced)
+                    .wrapping(text::Wrapping::None),
+            );
+        }
+        let line = container(line)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(Vertical::Center)
+            .clip(true);
+        if wanted <= room.width {
+            return line.into();
+        }
+        let bg = pal::bg();
+        let fade = iced::gradient::Linear::new(iced::Degrees(90.0))
+            .add_stop(0.0, iced::Color { a: 0.0, ..bg })
+            .add_stop(1.0, bg);
+        let faded = stack![
+            line,
+            container(
+                container(iced::widget::space::horizontal())
+                    .width(FADE)
+                    .height(Length::Fill)
+                    .style(move |_: &_| container::Style::default().background(fade)),
+            )
+            .align_right(Length::Fill),
+        ];
+        let whole = match &place {
+            Some(p) => format!("{name} · {p}"),
+            None => name.clone(),
+        };
+        tooltip(
+            faded,
+            container(text(whole).size(12).shaping(Shaping::Advanced))
+                .max_width(420)
+                .padding([6, 10])
+                .style(style::tooltip),
+            tooltip::Position::Bottom,
+        )
+        .gap(4)
+        .into()
+    });
+    container(line).width(Length::Fill).height(30).into()
+}
+
 impl Gui {
+    /// The top of the chat: name, server (or a thread's channel), buttons.
+    pub(super) fn channel_header(&self, channel_id: &str) -> Element<'_, Message> {
+        let name = self.store.channel_label(channel_id);
+        // The name gives way, never the buttons.
+        let title: Element<'_, Message> = if let Some(thread) = self.store.thread(channel_id) {
+            row![title_line(name, None), self.thread_header(thread)]
+                .spacing(GAP)
+                .align_y(Vertical::Center)
+                .into()
+        } else {
+            let place = self.store.guild_of(channel_id).map_or_else(
+                || t("Direct messages", "Messaggi diretti").to_string(),
+                |g| g.name().to_string(),
+            );
+            title_line(name, Some(place))
+        };
+        let mut header_row = row![container(title).width(Length::Fill).clip(true)]
+            .spacing(GAP)
+            .align_y(Vertical::Center);
+        if self.can_see_pins(channel_id) {
+            header_row = header_row.push(voice::control_button(
+                &icons::SEARCH,
+                style::Control::On,
+                t("Search messages (Ctrl+F)", "Cerca nei messaggi (Ctrl+F)").into(),
+                Some(Message::ToggleSearch),
+                30.0,
+            ));
+            if self.store.channel_guild.contains_key(channel_id) {
+                header_row = header_row.push(voice::control_button(
+                    &icons::THREADS,
+                    style::Control::On,
+                    t("Threads", "Thread").into(),
+                    Some(Message::ToggleThreads),
+                    30.0,
+                ));
+            }
+            header_row = header_row.push(voice::control_button(
+                &icons::PIN,
+                style::Control::On,
+                t("Pinned messages", "Messaggi fissati").into(),
+                Some(Message::TogglePins),
+                30.0,
+            ));
+        }
+        // In a server: the button that shows or hides its members.
+        if self.store.channel_guild.contains_key(channel_id) {
+            let shown = self.settings.member_list;
+            header_row = header_row.push(voice::control_button(
+                &icons::PEOPLE,
+                style::Control::On,
+                if shown {
+                    t("Hide the member list", "Nascondi l'elenco dei membri")
+                } else {
+                    t("Show the member list", "Mostra l'elenco dei membri")
+                }
+                .into(),
+                Some(Message::ToggleMemberList),
+                30.0,
+            ));
+        }
+        container(header_row)
+            .padding([0, 16])
+            .height(44)
+            .width(Length::Fill)
+            .align_y(Vertical::Center)
+            .into()
+    }
+
     pub(super) fn chat(&self) -> Element<'_, Message> {
         if self.friends.open && self.guild.is_none() && self.store.current.is_none() {
             return friends::view(&self.friends, &self.store, &self.small_images);
@@ -31,59 +190,7 @@ impl Gui {
             .into();
         };
 
-        let topic = match self.store.guild_of(&channel_id) {
-            Some(g) => g.name().to_string(),
-            None => t("Direct messages", "Messaggi diretti").to_string(),
-        };
-        let mut header_row = row![
-            text(self.store.channel_label(&channel_id))
-                .font(BOLD)
-                .shaping(Shaping::Advanced),
-            text(topic)
-                .size(13)
-                .color(pal::muted())
-                .shaping(Shaping::Advanced),
-        ]
-        .spacing(12)
-        .align_y(Vertical::Center);
-        header_row = header_row.push(space::horizontal());
-        if self.can_see_pins(&channel_id) {
-            header_row = header_row.push(voice::control_button(
-                &icons::SEARCH,
-                style::Control::On,
-                t("Search messages (Ctrl+F)", "Cerca nei messaggi (Ctrl+F)").into(),
-                Some(Message::ToggleSearch),
-                30.0,
-            ));
-            header_row = header_row.push(voice::control_button(
-                &icons::PIN,
-                style::Control::On,
-                t("Pinned messages", "Messaggi fissati").into(),
-                Some(Message::TogglePins),
-                30.0,
-            ));
-        }
-        // In a server: the button that shows or hides its members.
-        if self.store.channel_guild.contains_key(&channel_id) {
-            let shown = self.settings.member_list;
-            header_row = header_row.push(voice::control_button(
-                &icons::PEOPLE,
-                style::Control::On,
-                if shown {
-                    t("Hide the member list", "Nascondi l'elenco dei membri")
-                } else {
-                    t("Show the member list", "Mostra l'elenco dei membri")
-                }
-                .into(),
-                Some(Message::ToggleMemberList),
-                30.0,
-            ));
-        }
-        let header = container(header_row)
-            .padding([0, 16])
-            .height(44)
-            .width(Length::Fill)
-            .align_y(Vertical::Center);
+        let header = self.channel_header(&channel_id);
 
         let body: Element<'_, Message> = match self.store.messages.get(&channel_id) {
             Some(list) if !list.is_empty() => scrollable(self.message_list(list))
@@ -252,10 +359,11 @@ impl Gui {
         let mut prev_day: Option<NaiveDate> = None;
         let channel_id = self.store.current.as_deref().unwrap_or_default();
         // Clicking an existing reaction only needs to see the history.
-        let toggle_reactions = self.store.can(
-            channel_id,
-            permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
-        );
+        let toggle_reactions = self.store.is_active(channel_id)
+            && self.store.can(
+                channel_id,
+                permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY,
+            );
 
         for m in list {
             let ts = crate::text::parse_ts(&m.timestamp);
@@ -278,6 +386,18 @@ impl Gui {
                 &self.revealed,
                 toggle_reactions,
             );
+            // The thread started from this message, or that it announces.
+            let announced = m
+                .message_reference
+                .as_ref()
+                .filter(|_| m.kind == THREAD_CREATED)
+                .and_then(|r| r.channel_id.as_deref());
+            let content = match self.store.thread(announced.unwrap_or(&m.id)) {
+                Some(thread) if self.store.can(&thread.id, permissions::VIEW_CHANNEL) => {
+                    column![content, threads::chip(thread)].spacing(4).into()
+                }
+                _ => content,
+            };
             let time = ts
                 .map(|t| t.format(self.settings.time_format()).to_string())
                 .unwrap_or_default();
@@ -517,8 +637,8 @@ fn old_messages_bar<'a>() -> Element<'a, Message> {
 
 pub(super) fn no_send_permission() -> &'static str {
     t(
-        "You do not have permission to send messages in this channel.",
-        "Non hai il permesso di inviare messaggi in questo canale.",
+        "You do not have permission to send messages here.",
+        "Non hai il permesso di inviare messaggi qui.",
     )
 }
 
@@ -608,6 +728,11 @@ pub(super) fn message_body<'a>(
     } else if m.attachments.is_empty() && m.embeds.is_empty() {
         let note = if m.kind == 0 {
             t("(empty message)", "(messaggio vuoto)")
+        } else if m.kind == THREAD_STARTER {
+            t(
+                "Thread started from this message.",
+                "Thread nato da questo messaggio.",
+            )
         } else {
             t("(system message)", "(messaggio di sistema)")
         };

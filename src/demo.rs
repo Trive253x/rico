@@ -4,7 +4,7 @@
 use chrono::{Duration, Local};
 use serde_json::json;
 
-use crate::discord::models::{Embed, GifResult, Message, Pin, PinsPage, Ready, SearchPage, User};
+use crate::discord::models::{Embed, GifResult, Message, Pin, PinsPage, Ready, SearchPage, ThreadList, User};
 use crate::discord::rest::{Has, SearchQuery};
 
 pub const UNREAD_CHANNEL: &str = "1003";
@@ -24,7 +24,8 @@ pub fn ready() -> Ready {
                 // @everyone (the role with the server's ID): the usual
                 // permissions (Go Live included); we have no other role here.
                 "roles": [
-                    {"id": "100", "name": "@everyone", "position": 0, "permissions": "3526208"},
+                    // (and writing in threads).
+                    {"id": "100", "name": "@everyone", "position": 0, "permissions": "274881433152"},
                     {"id": "5", "name": "Maintainer", "color": 15105570, "position": 3},
                     {"id": "6", "name": "Contributor", "color": 3447003, "position": 2, "mentionable": true},
                     {"id": "7", "name": "Moderator", "color": 3066993, "position": 4}
@@ -39,6 +40,15 @@ pub fn ready() -> Ready {
                     {"id": "123456791", "name": "clippy"},
                     {"id": "123456792", "name": "ferris_party", "animated": true},
                     {"id": "123456793", "name": "solo_mod", "roles": ["7"]}
+                ],
+                "threads": [
+                    // Started from a message (same ID), we are in it.
+                    {"id": "60005", "type": 11, "parent_id": "1001", "name": "Rico on an old laptop",
+                     "message_count": 3, "member": {"flags": 0}, "last_message_id": "62003",
+                     "thread_metadata": {"archived": false, "locked": false}},
+                    {"id": "60003", "type": 11, "parent_id": "1001", "name": "VPN maintenance",
+                     "message_count": 1, "last_message_id": "62010",
+                     "thread_metadata": {"archived": false, "locked": false}}
                 ],
                 "voice_states": [
                     {"user_id": "901", "channel_id": "1021", "session_id": "demo-901", "self_stream": true},
@@ -287,8 +297,29 @@ pub fn messages() -> Vec<(String, Vec<Message>)> {
         msg(70010, "5001", &me, 58, "Yes, the QR code is in too"),
     ];
 
+    let mut laptop = vec![
+        msg(62001, "60005", &giulia, 39, ""),
+        msg(62002, "60005", &me, 38, "About 160 MB here, with images"),
+        msg(62003, "60005", &giulia, 37, "Then I'll try it tonight!"),
+    ];
+    laptop[0].kind = crate::discord::models::THREAD_STARTER;
+    laptop[0]
+        .referenced_message
+        .clone_from(&general[5].referenced_message);
+    let vpn = vec![msg(62010, "60003", &marco, 90, "Done, everything is back up")];
+    let closed = vec![msg(
+        62020,
+        "59001",
+        &marco,
+        40 * 24 * 60,
+        "Solved, closing this one",
+    )];
+
     vec![
         ("1001".to_string(), general),
+        ("60005".to_string(), laptop),
+        ("60003".to_string(), vpn),
+        ("59001".to_string(), closed),
         (UNREAD_CHANNEL.to_string(), help),
         ("5001".to_string(), dm),
     ]
@@ -336,6 +367,19 @@ pub fn pins(channel_id: &str) -> PinsPage {
             .collect(),
         has_more: false,
     }
+}
+
+/// Archived threads of a channel.
+pub fn archived_threads(channel_id: &str) -> ThreadList {
+    if channel_id != "1001" {
+        return ThreadList::default();
+    }
+    serde_json::from_value(json!({"threads": [
+        {"id": "59001", "type": 11, "parent_id": "1001", "name": "Backups do not start",
+         "message_count": 1, "thread_metadata": {"archived": true, "locked": true,
+         "archive_timestamp": "2026-11-10T10:00:00+00:00"}}
+    ]}))
+    .expect("valid demo data")
 }
 
 /// Search in the demo messages, the newest first.

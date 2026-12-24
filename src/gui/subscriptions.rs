@@ -280,6 +280,15 @@ impl Gui {
                 _ => None,
             }));
         }
+        if self.threads_shown() {
+            subs.push(event::listen_with(|event, _status, _window| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::CloseThreads),
+                _ => None,
+            }));
+        }
         if self.search_shown() {
             subs.push(event::listen_with(|event, _status, _window| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {

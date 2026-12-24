@@ -78,6 +78,10 @@ icon!(
     r##"<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>"##
 );
 icon!(
+    THREADS,
+    r##"<path d="M4 5h16v11H11l-4.5 4v-4H4z"/><path d="M8 9h8M8 12.3h5"/>"##
+);
+icon!(
     SEARCH,
     r##"<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/>"##
 );

@@ -18,7 +18,7 @@ uses and how it was verified. Every data model has optional fields with
 | 4 Voice State Update | → | joining or leaving a voice channel (`channel_id: null`); switching channel sends only the new one |
 | 18, 19, 20, 22 Stream Create, Delete, Watch, Set Paused | → | 20 `{stream_key}` to watch a Go Live stream, 19 `{stream_key}` to stop watching or end ours, 18 `{type: "guild", guild_id, channel_id, preferred_region: null}` to start ours, 22 `{stream_key, paused: false}` once Discord created it |
 | 3 Presence Update | → | our status for this session: `{"status": "online"/"idle"/"dnd"/"invisible", "since": 0, "activities": [custom status: {"name": "Custom Status", "type": 4, "state": text, "emoji": {"name"}}], "afk": false}`, sent after the account settings arrive (each new session), when the user changes it and when it changes on another device (not repeated if unchanged). Tried on Discord (2026-11-16): the member list shows the change at once. |
-| 37 Guild Subscriptions (bulk) | → | member list of the open server channel: `{"subscriptions": {guild: {"typing": true, "activities": false, "threads": false, "channels": {channel: [[0, 99], …]}}}}`, sent when a server channel is opened (and for the next page, at most 5) |
+| 37 Guild Subscriptions (bulk) | → | member list of the open server channel: `{"subscriptions": {guild: {"typing": true, "activities": false, "threads": true, "channels": {channel: [[0, 99], …]}}}}`, sent when a server channel is opened (and for the next page, at most 5). For a thread, `channel` is its parent. `threads` asks the active threads of the server and their changes (from 0.22.0, to verify on Discord); with the member list hidden it is sent anyway, with no `channels` |
 | 8 Request Guild Members | → | the `@` list while writing: `{"guild_id": [guild], "query": start of the name, "limit": 10, "presences": false}`, as Discord's client asks; only after a 300 ms pause in the typing, when the members already known are fewer than 10, once per (server, query) in the session (at most 200 remembered). The answer is `GUILD_MEMBERS_CHUNK` (at most 100 members taken). |
 | 7 Reconnect, 9 Invalid Session | ← | reconnection, possibly with a new session |
 | 0 Dispatch | ← | events, see below |
@@ -26,7 +26,9 @@ uses and how it was verified. Every data model has optional fields with
 Who is streaming (Go Live) comes from `self_stream` in the voice states.
 
 Handled events: `READY`, `RESUMED`, `GUILD_CREATE`, `GUILD_DELETE`, `GUILD_EMOJIS_UPDATE`,
-`CHANNEL_CREATE`/`UPDATE`/`DELETE`, `GUILD_ROLE_CREATE`/`UPDATE`/`DELETE`,
+`CHANNEL_CREATE`/`UPDATE`/`DELETE`, `THREAD_CREATE`/`UPDATE`/`DELETE`,
+`THREAD_LIST_SYNC`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE`,
+`GUILD_ROLE_CREATE`/`UPDATE`/`DELETE`,
 `GUILD_MEMBER_UPDATE`, `GUILD_MEMBERS_CHUNK`,
 `MESSAGE_CREATE`/`UPDATE`/`DELETE`, `TYPING_START`,
 `MESSAGE_REACTION_ADD`/`REMOVE`, `VOICE_STATE_UPDATE`, `VOICE_SERVER_UPDATE`,
@@ -53,6 +55,21 @@ mention_count}` says a channel was read (here or on another device).
 `servers[].default_message_notifications` is the default when ours is 3
 (missing: only mentions). Not yet tried on Discord.
 
+**Threads.** Channels of type 10 (announcement), 11 (public) and 12
+(private), with `parent_id`, `thread_metadata` (`archived`, `locked`,
+`archive_timestamp`), `message_count` and, if we joined, `member`. They come
+in `servers[].threads`, in the events above, in the search results and in
+the `thread` of the message they started from (same ID). `THREAD_LIST_SYNC`
+`{guild_id, channel_ids, threads, members}` has all the active threads of
+those channels (without `channel_ids`, of the server): the ones not in it
+are dropped. `THREAD_MEMBERS_UPDATE` `{id, added_members,
+removed_member_ids}` is used only when it is about us. Message type 18 tells
+in the channel that a thread was created (`message_reference.channel_id`),
+21 is the first message of one started from another message. A thread is
+taken only under a channel we know and never in place of one. At most 200
+archived ones are kept per server. From Discord's documentation, to verify
+on Discord.
+
 **Friends.** `READY.relationships` is a list of `{id, type, user, nickname}`
 (`id` is the person's; `type` 1 friend, 2 blocked, 3 request received,
 4 request sent, 5 "implicit", not shown); with `capabilities: 0`
@@ -69,7 +86,15 @@ Discord.
 members (`{"member": {user, roles, nick, avatar, presence: {status}}}`).
 Ops: `SYNC` (range + items), `INSERT`/`UPDATE` (index + item), `DELETE`
 (index), `INVALIDATE` (range). Indexes are checked and the list is kept to
-500 rows (`discord/member_list.rs`); a new `id` starts it again.
+500 rows (`discord/member_list.rs`).
+A list already asked goes on being updated while another channel of the
+server is open, and is **not** sent again (no `SYNC`) on going back to it:
+Rico keeps the lists of a server (at most 8 besides the one shown,
+`store/member_lists.rs`). The one of the open channel is found by its `id`:
+`everyone` if `@everyone` sees the channel and no overwrite denies
+`VIEW_CHANNEL`, otherwise MurmurHash3 (32 bits, seed 0) of the sorted
+`allow:<id>`/`deny:<id>` of the overwrites on `VIEW_CHANNEL`, joined by
+commas. Tried on Discord (2026-12-24): `everyone` and three hashes matched.
 With `capabilities: 0` the READY servers arrive complete (channels, emojis,
 voice states).
 
@@ -96,8 +121,14 @@ What Rico does with them:
 | `VIEW_CHANNEL` | channels without it are not listed; a category with no visible channels disappears |
 | `READ_MESSAGE_HISTORY` | without it the history is not asked (only new messages are shown) |
 | `SEND_MESSAGES` | without it the message field cannot be typed in, and GIF and emoji buttons are hidden |
+| `SEND_MESSAGES_IN_THREADS` | the same in threads, where `SEND_MESSAGES` does not count |
+| `MANAGE_THREADS` | without it private threads we are not in are hidden, and closed (locked) ones are read only |
 | `CONNECT` | without it a voice channel shows a padlock and cannot be joined |
 | `SPEAK` | without it the microphone cannot be turned on |
+
+Threads have the permissions of their channel, with the two differences
+above; in an archived one messages cannot be edited nor reactions changed,
+and writing opens it again. A thread without `thread_metadata` is read only.
 
 A server without roles in the payload is treated as "everything allowed"
 (nothing to compute with). The channel, role, member and server events
@@ -117,6 +148,8 @@ Base `https://discord.com/api/v10` (`discord/rest.rs`); on 429 it waits
 | `GET /channels/{id}/messages?limit=50&around=` | going to a message far back (a pin, the message a reply answers), only on a click |
 | `GET /channels/{id}/messages/pins?limit=50[&before=]` | pinned messages, only when the panel is opened: `{"items": [{"pinned_at", "message"}], "has_more"}`, the latest pinned first; `before` is the last `pinned_at`. From Discord's documentation, to verify on Discord |
 | `GET /guilds/{g}/messages/search?limit=25[&channel_id=&include_nsfw=true][&content=][&has=][&max_id=]` | search, only with Enter or a click on a filter: `{"total_results", "messages": [[message]]}`, the newest first; the next page is asked with `max_id`. `include_nsfw` only for the channel that is open. While Discord indexes the place it answers 202 with code 110000 and `retry_after`: asked again at most 4 times in all. From Discord's documentation, to verify on Discord |
+| `GET /channels/{id}/threads/archived/public?limit=25[&before=]` | archived public threads, only with a click: `{"threads", "members", "has_more"}`, the latest archived first; `before` is the last `archive_timestamp`; `members` are our memberships. From Discord's documentation, to verify on Discord |
+| `PUT`, `DELETE /channels/{id}/thread-members/@me` | joining and leaving a thread, only with a click; same source |
 | `GET /channels/{id}/messages/search` | the same in direct messages; not in the documentation, to verify on Discord |
 | `GET /users/{id}/profile?with_mutual_guilds=false&with_mutual_friends=false[&guild_id=]` | profile card, only when it is opened; with `guild_id` it also has `guild_member` (nickname, server avatar and banner, roles, `joined_at`) and `guild_member_profile` (server bio, pronouns) |
 | `GET /streams/guild:{guild}:{channel}:{user}/preview` | Go Live preview, only when the user opens it: `{"url"}` pointing to `cdn.discordapp.com/streams/…` (about 512×288), 404 while there is none |

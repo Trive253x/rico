@@ -2421,3 +2421,93 @@ fn search_results_are_checked() {
     let _ = gui.update(Message::ToggleSearch);
     assert!(!gui.search_shown());
 }
+
+#[test]
+fn a_long_thread_name_leaves_room_for_the_buttons() {
+    use iced::advanced::{layout, renderer::Headless, widget::Tree};
+    let renderer = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            16.0.into(),
+            Some("tiny-skia"),
+        ))
+        .expect("software renderer");
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenThread("60003".into()));
+    // Where the buttons on the right (the last four) are, in a 700 px chat.
+    let buttons = |gui: &Gui| -> Vec<(f32, f32)> {
+        let mut header = gui.channel_header("60003");
+        let mut tree = Tree::new(&header);
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(700.0, 44.0));
+        let node = header.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        let row = &node.children()[0];
+        let n = row.children().len();
+        assert_eq!(n, 5, "title and four buttons");
+        row.children()[1..]
+            .iter()
+            .map(|b| (row.bounds().x + b.bounds().x, b.bounds().width))
+            .collect()
+    };
+    let short = buttons(&gui);
+    let mut thread = gui.store.thread("60003").unwrap().clone();
+    thread.name = Some("a very long name ".repeat(6));
+    gui.store.upsert_thread(thread, "100");
+    let long = buttons(&gui);
+    assert_eq!(short, long, "the name moves the buttons");
+    assert!(long.iter().all(|(x, w)| *w >= 30.0 && x + w <= 700.0), "{long:?}");
+}
+
+#[test]
+fn threads_in_the_demo() {
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let _ = gui.update(Message::ToggleThreads);
+    assert!(gui.threads_shown() && gui.popup_open());
+    let _ = gui.view();
+    // The archived ones only on request.
+    assert!(gui.store.thread("59001").is_none());
+    let _ = gui.update(Message::MoreThreads);
+    assert!(gui.store.thread("59001").is_some());
+    let _ = gui.view();
+
+    // A thread we are not in: open, join, leave, write.
+    let _ = gui.update(Message::OpenThread("60003".into()));
+    assert!(!gui.threads_shown());
+    assert_eq!(gui.store.current.as_deref(), Some("60003"));
+    let _ = gui.view();
+    let _ = gui.update(Message::SetThreadJoined("60003".into(), true));
+    assert!(gui.store.thread("60003").unwrap().joined);
+    let _ = gui.update(Message::SetThreadJoined("60003".into(), false));
+    assert!(!gui.store.thread("60003").unwrap().joined);
+    let _ = gui.update(Message::ComposerChanged("Thanks".into()));
+    let _ = gui.update(Message::Send);
+    assert_eq!(gui.store.messages["60003"].last().unwrap().content, "Thanks");
+    assert!(gui.store.messages["1001"].iter().all(|m| m.content != "Thanks"));
+    // The list is the parent channel's, also from inside.
+    let _ = gui.update(Message::ToggleThreads);
+    assert!(gui.threads_shown());
+    let _ = gui.view();
+
+    // Archived and locked: only reading, nothing to join.
+    let _ = gui.update(Message::OpenThread("59001".into()));
+    assert!(!gui.store.can_send("59001"));
+    let _ = gui.update(Message::SetThreadJoined("59001".into(), true));
+    assert!(!gui.store.thread("59001").unwrap().joined);
+    let _ = gui.view();
+    // Back to the channel.
+    let _ = gui.update(Message::OpenThread("1001".into()));
+    assert_eq!(gui.store.current.as_deref(), Some("1001"));
+
+    // An answer to an older request is ignored.
+    let _ = gui.update(Message::ToggleThreads);
+    let _ = gui.update(Message::ThreadsLoaded {
+        request: 0,
+        result: Err("late".into()),
+    });
+    let _ = gui.view();
+    // Direct messages have none; a hidden channel's cannot be opened.
+    let _ = gui.update(Message::OpenThread("1005".into()));
+    assert_eq!(gui.store.current.as_deref(), Some("1001"));
+}

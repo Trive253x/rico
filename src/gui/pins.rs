@@ -77,6 +77,8 @@ impl Gui {
                 let Some(c) = self.store.current.clone().filter(|c| self.can_see_pins(c)) else {
                     return Task::none();
                 };
+                self.search.open = false;
+                self.threads.open = false;
                 if !self.pins.fresh(&c) {
                     self.pins = Pins {
                         channel_id: c,
