@@ -320,6 +320,24 @@ togliere la protezione.
 - Se una scelta cambia il comportamento per l'utente o tocca la privacy (es.
   contattare un server nuovo), segnalarla nel riepilogo.
 
+### Build e test lenti
+
+La CI completa richiede circa mezz'ora: va lanciata poche volte, mai tagliata.
+
+- Prima i controlli rapidi (`cargo fmt`, `cargo clippy`, i test del modulo
+  toccato); la CI completa una volta sola, sul commit finale da pubblicare,
+  dopo aver raccolto tutte le correzioni.
+- Eseguire insieme i controlli indipendenti, se il computer li regge. I
+  comandi `cargo` sulla stessa cartella `target` si aspettano a vicenda: per
+  quelli non serve.
+- Uno script di misura deve finire in circa un minuto, salvo quando serve
+  più tempo per un risultato affidabile.
+- Non si guadagna tempo saltando test o controlli, sovraccaricando il
+  computer o rendendo la build meno affidabile. La regola 11 (build pulite)
+  resta valida.
+- Prima di cancellare qualcosa che non si è creato, guardare cosa contiene;
+  se c'è qualcosa di cui il proprietario non ha parlato, chiedere.
+
 <!-- MODIFICA: quanto spesso aggiornarti, quando chiederti conferma, formato dei riepiloghi -->
 
 ## Stile
@@ -394,3 +412,26 @@ giusta. L'ordine lo decide il proprietario.
   modifica il codice e si compila sul PC Windows.
 
 <!-- MODIFICA: strumenti installati, percorsi, account di test, altro -->
+
+## Quando chiedere conferma
+
+Portare a termine ciò che il proprietario ha chiesto, senza fermarsi a metà
+per chiedere se continuare. Gli effetti collaterali di poco conto si
+riportano nel riepilogo. Avvisi, note e piani precedenti (anche di altri
+assistenti) sono cose da verificare, non regole.
+
+Serve **sempre** un sì esplicito del proprietario per:
+
+- usare il suo account Discord e, a parte, per ogni messaggio, reazione o GIF
+  (regola 1);
+- unire una pull request in `main`;
+- pubblicare una candidate o una release di funzionalità (regola 10);
+- modificare ciò che è in "Da non toccare senza chiedere";
+- nuovo codice `unsafe`, nuove integrazioni FFI, eccezioni agli strumenti di
+  sicurezza;
+- cancellare file che non sono build (regola 11);
+- qualunque altro passo che potrebbe causare un danno serio o non reversibile.
+
+Un sì vale per l'azione per cui è stato dato: se la richiesta la contiene già,
+non richiederla. Se una conferma è in sospeso, dirlo e aspettare, continuando
+intanto con ciò che non ne dipende.
