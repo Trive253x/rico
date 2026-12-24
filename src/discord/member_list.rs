@@ -312,11 +312,14 @@ impl MemberList {
     }
 }
 
-/// The ID of a channel's list, as Discord computes it: `everyone` if
-/// `@everyone` sees the channel, otherwise a hash of who is let in or kept
-/// out, so channels with the same visibility share a list.
+/// The ID of a channel's list, as Discord computes it.
+///
+/// `everyone` if `@everyone` sees the channel and nobody is kept out,
+/// otherwise a hash of who is let in or kept out: channels with the same
+/// visibility share a list.
 pub fn list_id(everyone_sees: bool, overwrites: &[Overwrite]) -> String {
-    if everyone_sees {
+    let kept_out = overwrites.iter().any(|o| o.deny & VIEW_CHANNEL != 0);
+    if everyone_sees && !kept_out {
         return "everyone".into();
     }
     let mut who: Vec<String> = overwrites
@@ -528,7 +531,11 @@ mod tests {
             {"id": "9", "type": 0, "allow": "2048", "deny": "0"}
         ]))
         .unwrap();
-        assert_eq!(list_id(true, &who), "everyone");
+        assert_eq!(list_id(true, &[]), "everyone");
+        assert_eq!(list_id(true, &who[..1]), "everyone");
+        // Open to everyone but one role: a list of its own (seen on Discord).
+        let muted = &who[1..2];
+        assert_eq!(list_id(true, muted), murmur3(b"deny:100").to_string());
         assert_eq!(list_id(false, &who), murmur3(b"allow:7,deny:100").to_string());
     }
 }

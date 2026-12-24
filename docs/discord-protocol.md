@@ -91,9 +91,10 @@ A list already asked goes on being updated while another channel of the
 server is open, and is **not** sent again (no `SYNC`) on going back to it:
 Rico keeps the lists of a server (at most 8 besides the one shown,
 `store/member_lists.rs`). The one of the open channel is found by its `id`:
-`everyone` if `@everyone` sees the channel, otherwise MurmurHash3 (32 bits,
-seed 0) of the sorted `allow:<id>`/`deny:<id>` of the overwrites on
-`VIEW_CHANNEL`, joined by commas.
+`everyone` if `@everyone` sees the channel and no overwrite denies
+`VIEW_CHANNEL`, otherwise MurmurHash3 (32 bits, seed 0) of the sorted
+`allow:<id>`/`deny:<id>` of the overwrites on `VIEW_CHANNEL`, joined by
+commas. Tried on Discord (2026-12-24): `everyone` and three hashes matched.
 With `capabilities: 0` the READY servers arrive complete (channels, emojis,
 voice states).
 
