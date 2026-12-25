@@ -44,6 +44,8 @@ brackets are pull requests.
   could leave "No members to show". A late change to the list of the channel
   left wiped the new one, and Discord does not send again a list it is still
   updating: now Rico keeps them, and shows the open channel's.
+- With the search, the threads or the pins open, the button of another one
+  opens it with one click, not two.
 - **Messages deleted all at once** (by a moderator or a bot) now go away from
   the chat, the pins and the search results: Rico only knew the event of a
   single deletion.

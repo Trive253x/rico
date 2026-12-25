@@ -14,8 +14,8 @@ use crate::store::Store;
 const MAX_CHARS: usize = 400;
 const MAX_LINES: usize = 8;
 const WIDTH: f32 = 400.0;
-/// Distance from the top of the window: under the channel's header.
-const TOP: f32 = 88.0;
+/// Where the channel's header ends, from the top of the window.
+const UNDER_HEADER: f32 = 80.0;
 
 /// One at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,7 +229,7 @@ pub fn row_view<'a>(
 }
 
 /// The frame of the panel: title, close button, what stays at the top
-/// (`fixed`) and the list. A click outside closes it.
+/// (`fixed`) and the list. A click below the header, outside of it, closes it.
 pub fn panel<'a>(
     title: &'a str,
     fixed: Option<Element<'a, Message>>,
@@ -254,21 +254,27 @@ pub fn panel<'a>(
         .padding([12, 12])
         .max_height(520.0)
         .style(outlined);
-    opaque(
-        mouse_area(
-            container(opaque(panel))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(Horizontal::Right)
-                .padding(Padding {
-                    top: TOP,
-                    right: 16.0,
-                    bottom: 16.0,
-                    left: 16.0,
-                }),
+    // Not over the header: with a panel open, the button of another one opens
+    // that one with a single click.
+    column![
+        space::vertical().height(UNDER_HEADER),
+        opaque(
+            mouse_area(
+                container(opaque(panel))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Horizontal::Right)
+                    .padding(Padding {
+                        top: 8.0,
+                        right: 16.0,
+                        bottom: 16.0,
+                        left: 16.0,
+                    }),
+            )
+            .on_press(Message::ClosePanel),
         )
-        .on_press(Message::ClosePanel),
-    )
+    ]
+    .into()
 }
 
 #[cfg(test)]
