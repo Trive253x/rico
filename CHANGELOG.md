@@ -19,7 +19,7 @@ brackets are pull requests.
   you choose, Rico follows Windows (Accessibility › Visual effects ›
   Animation effects), also when it changes.
 
-## 0.22.0 — unreleased
+## 0.22.0 — 2026-12-25
 
 - **Threads**: the threads you joined are under their channel in the list,
   in the terminal interface too, with unread marks and mentions; they open
