@@ -15,7 +15,7 @@ use iced::widget::{
 use iced::{Color, Element, Length};
 
 use super::icons::{self, icon};
-use super::motion::button;
+use super::motion::{self, button};
 use super::style::*;
 use super::{Message, Preview};
 use crate::discord::folders::GuildFolders;
@@ -210,6 +210,7 @@ pub fn rail_folder<'a>(
         .padding(0)
         .style(folder_face(tint, open))
         .on_press(Message::ToggleFolder(*id));
+    let key = motion::key(id);
     // Closed: the mentions waiting in its servers on its corner.
     let mentions: u32 = if open {
         0
@@ -225,6 +226,7 @@ pub fn rail_folder<'a>(
         super::with_mentions(
             mouse_area(head).on_right_press(Message::OpenFolderEditor),
             mentions,
+            key,
         ),
         text(folder_name(name.as_deref()))
             .size(12)
@@ -242,11 +244,13 @@ pub fn rail_folder<'a>(
     } else {
         0.0
     };
-    let marker = container(Space::new().width(3).height(marker_height)).style(rounded(pal::text(), 2.0));
-    let head_row =
-        row![marker, Space::new().width(7), head, Space::new().width(10)].align_y(Vertical::Center);
+    let head_row = motion::marked(
+        row![Space::new().width(10), head, Space::new().width(10)].align_y(Vertical::Center),
+        marker_height,
+        key,
+    );
     if !open {
-        return head_row.into();
+        return head_row;
     }
     let mut inner = Column::new().spacing(8).align_x(Horizontal::Center);
     inner = inner.push(head_row);

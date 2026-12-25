@@ -15,6 +15,15 @@ brackets are pull requests.
   the highlight of a message you went to fades out instead of vanishing.
   Closing stays immediate. Rico draws only while something moves, at most
   about 60 times a second; at rest nothing changes.
+- **A picture opens from its place in the chat**: it grows from the thumbnail
+  to the full-screen view, and goes back there when the view closes. If the
+  chat has moved meanwhile, or Esc is pressed twice, it closes at once.
+- More animations: the emoji and GIF window, the suggestions of `@`, the
+  right-click menus and the cards of people and roles come from a little
+  above or below; the marker of a server gets longer under the mouse and when
+  the server is chosen; the number of mentions jumps when it grows, and a
+  reaction when you add it.
+- The download of an update has a bar, which moves on smoothly.
 - **Reduce animations** (Settings › Accessibility) turns them all off. Until
   you choose, Rico follows Windows (Accessibility › Visual effects ›
   Animation effects), also when it changes.

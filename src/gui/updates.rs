@@ -8,7 +8,7 @@ use iced::widget::text::Shaping;
 use iced::widget::{container, row, space, text};
 use iced::{Element, Length};
 
-use super::motion::button;
+use super::motion::{self, button};
 use super::style::*;
 use super::write_in_background;
 use super::Message;
@@ -123,9 +123,11 @@ impl UpdateUi {
                         "Scarico Rico {version}… {pct}%"
                     ))
                     .size(13),
+                    motion::progress(pct as f32 / 100.0),
                     space::horizontal(),
                     close_button(),
                 ]
+                .spacing(12)
                 .align_y(Vertical::Center)
                 .into()
             }

@@ -17,7 +17,7 @@ use iced::widget::{
 use iced::{Element, Length};
 
 use super::icons;
-use super::motion::button;
+use super::motion::{self, button};
 use super::style::*;
 use super::voice::control_button;
 use super::{avatar_with, Message, Preview, SmallKind};
@@ -385,7 +385,7 @@ pub fn view<'a>(
     let card = mouse_area(card).on_press(Message::Noop);
     opaque(
         mouse_area(
-            container(card)
+            container(motion::drop_in(card, motion::key(&p.user_id)))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(Horizontal::Center)

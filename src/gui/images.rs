@@ -1,7 +1,18 @@
 //! Images: previews of attachments and links, avatars, icons and emojis, the GIF and emoji picker, the full-screen viewer.
 
+use super::flight::Step;
 use super::*;
 use iced::widget::column;
+
+impl ImageViewer {
+    /// The picture as the chat shows it, which moves to the view and back.
+    fn flying(&self) -> Option<img::Handle> {
+        match &self.image {
+            Preview::Animated(a) => Some(a.first()),
+            _ => self.preview.clone(),
+        }
+    }
+}
 
 impl Gui {
     /// Starts downloading the previews still missing among the loaded
@@ -422,6 +433,7 @@ impl Gui {
                 url: None,
                 preview: None,
                 save: SaveState::Idle,
+                step: flight::Step::Open,
             });
             return Task::none();
         }
@@ -438,6 +450,7 @@ impl Gui {
                 image: Preview::Ready(handle),
                 preview,
                 save: SaveState::Idle,
+                step: flight::Step::Open,
             });
             return Task::none();
         }
@@ -455,6 +468,7 @@ impl Gui {
             },
             preview,
             save: SaveState::Idle,
+            step: flight::Step::Open,
         });
         let Some(url) = url else {
             return Task::none();
@@ -505,6 +519,35 @@ impl Gui {
             },
             Message::Saved,
         )
+    }
+
+    /// The picture of the view starts from its place in the chat.
+    fn viewer_leaves_chat(&mut self, place: iced::widget::Id) -> Task<Message> {
+        match self.viewer.as_mut() {
+            Some(v) if v.flying().is_some() && !motion::reduced() => {
+                v.step = Step::Asking;
+                flight::find(place).map(Message::ViewerFrom)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Back to the chat, or at once: a second time, with the animations off,
+    /// or without a picture to move.
+    fn close_viewer(&mut self) -> Task<Message> {
+        match &self.viewer {
+            Some(v)
+                if matches!(v.step, Step::Open | Step::From(_))
+                    && v.flying().is_some()
+                    && !motion::reduced() =>
+            {
+                flight::find(flight::place(&v.attachment)).map(Message::ViewerBack)
+            }
+            _ => {
+                self.viewer = None;
+                Task::none()
+            }
+        }
     }
 
     pub(super) fn view_viewer<'a>(v: &'a ImageViewer) -> Element<'a, Message> {
@@ -591,6 +634,7 @@ impl Gui {
         // Click on the image: it must not close the view.
         let picture = mouse_area(
             container(body)
+                .id(flight::PICTURE)
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(Horizontal::Center)
@@ -613,16 +657,18 @@ impl Gui {
 
         // The dark background around closes the view; `opaque` blocks clicks
         // towards the chat below.
-        opaque(
+        let view = opaque(
             mouse_area(
                 container(container(panel).style(style::outlined))
-                    .padding(32)
+                    .padding(flight::MARGIN)
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .style(style::backdrop),
             )
             .on_press(Message::CloseViewer),
-        )
+        );
+        let size = iced::Size::new(a.width.unwrap_or(1) as f32, a.height.unwrap_or(1) as f32);
+        flight::flight(view, v.flying(), size, v.step)
     }
 
     pub(super) fn remember_preview(&mut self, url: String, state: Preview) {
@@ -673,7 +719,25 @@ impl Gui {
                 }
                 return self.request_previews();
             }
-            Message::OpenViewer(attachment) => return self.open_viewer(*attachment),
+            Message::OpenViewer(attachment) => {
+                let place = flight::place(&attachment);
+                let opened = self.open_viewer(*attachment);
+                return Task::batch([opened, self.viewer_leaves_chat(place)]);
+            }
+            Message::ViewerFrom(chat) => {
+                if let Some(v) = self.viewer.as_mut().filter(|v| v.step == Step::Asking) {
+                    v.step = chat.map_or(Step::Open, Step::From);
+                }
+            }
+            Message::ViewerBack(Some(chat)) => {
+                if let Some(v) = self.viewer.as_mut() {
+                    v.step = Step::Back(chat);
+                }
+            }
+            Message::ViewerBack(None) => self.viewer = None,
+            Message::ViewerGone => {
+                self.viewer.take_if(|v| matches!(v.step, Step::Back(_)));
+            }
             Message::ViewerLoaded { url, result } => {
                 if let Some(v) = self
                     .viewer
@@ -692,7 +756,7 @@ impl Gui {
                     };
                 }
             }
-            Message::CloseViewer => self.viewer = None,
+            Message::CloseViewer => return self.close_viewer(),
             Message::SaveAttachment => return self.save_attachment(),
             Message::Saved(result) => {
                 let state = match result {

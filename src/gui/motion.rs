@@ -1,11 +1,14 @@
 //! Short animations of the interface: the colour under the mouse, the
-//! highlight of a message, the panels under the header, the switches.
+//! highlight of a message, the panels under the header and the other windows,
+//! the switches, the marker of the servers, the numbers that jump. The picture
+//! that opens in full screen is in `flight.rs`.
 //!
 //! As for the GIFs (`anim.rs`) the widgets animate by themselves: they do not
 //! rebuild the interface, and ask iced for the next frame only while they
 //! move. Nothing runs before and after. [`set_reduced`] turns them all off:
 //! everything goes to its place at once.
 
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -16,9 +19,10 @@ use iced::widget::button as iced_button;
 use iced::widget::toggler;
 use iced::{
     mouse, touch, window, Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer,
-    Size, Theme, Vector,
+    Size, Theme, Transformation, Vector,
 };
 
+use super::style::pal;
 use super::Message;
 
 /// Next to the function of the same name, as in iced.
@@ -33,8 +37,15 @@ const LENGTH: Duration = Duration::from_millis(150);
 const FRAME: Duration = Duration::from_millis(16);
 /// How long the highlight of a message takes to go away.
 const HIGHLIGHT_LEAVES: Duration = Duration::from_millis(450);
-/// How far a panel comes down.
-const SLIDE: f32 = 22.0;
+/// How long a number or a reaction jumps.
+const JUMP: Duration = Duration::from_millis(270);
+/// How long the bar of a download takes to reach its new place.
+const PROGRESS: Duration = Duration::from_millis(300);
+/// How far a panel comes down, and a smaller window comes from.
+const SLIDE: f32 = -22.0;
+const NEAR: f32 = 10.0;
+/// The marker of a server under the mouse: size, at least.
+const MARKER: (f32, f32) = (3.0, 14.0);
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
@@ -47,7 +58,7 @@ pub fn reduced() -> bool {
     REDUCED.load(Ordering::Relaxed)
 }
 
-fn length(wanted: Duration) -> Duration {
+pub(super) fn length(wanted: Duration) -> Duration {
     if reduced() {
         Duration::ZERO
     } else {
@@ -55,7 +66,7 @@ fn length(wanted: Duration) -> Duration {
     }
 }
 
-fn next_frame(shell: &mut Shell<'_, Message>, now: Instant) {
+pub(super) fn next_frame(shell: &mut Shell<'_, Message>, now: Instant) {
     shell.request_redraw_at(window::RedrawRequest::At(now + FRAME));
 }
 
@@ -84,7 +95,7 @@ fn mix(a: Color, b: Color, k: f32) -> Color {
 
 /// A value on its way to another one.
 #[derive(Debug, Clone, Copy)]
-struct Tween<T> {
+pub(super) struct Tween<T> {
     from: T,
     to: T,
     /// When it left, and how long it takes. `None` once arrived.
@@ -92,7 +103,7 @@ struct Tween<T> {
 }
 
 impl<T: Copy + PartialEq> Tween<T> {
-    fn still(at: T) -> Self {
+    pub(super) fn still(at: T) -> Self {
         Self {
             from: at,
             to: at,
@@ -101,7 +112,7 @@ impl<T: Copy + PartialEq> Tween<T> {
     }
 
     /// Goes to `to` from where it is now.
-    fn aim(&mut self, to: T, now: Instant, length: Duration, mix: fn(T, T, f32) -> T) {
+    pub(super) fn aim(&mut self, to: T, now: Instant, length: Duration, mix: fn(T, T, f32) -> T) {
         if to != self.to {
             self.from = self.value(now, mix);
             self.to = to;
@@ -112,7 +123,11 @@ impl<T: Copy + PartialEq> Tween<T> {
         }
     }
 
-    fn value(&self, now: Instant, mix: fn(T, T, f32) -> T) -> T {
+    pub(super) fn arrived_at(&self, to: T) -> bool {
+        self.moving.is_none() && self.to == to
+    }
+
+    pub(super) fn value(&self, now: Instant, mix: fn(T, T, f32) -> T) -> T {
         self.moving.map_or(self.to, |(start, length)| {
             mix(
                 self.from,
@@ -135,8 +150,15 @@ enum Effect {
         /// How long it takes to go away.
         leaves: Duration,
     },
-    /// Comes down when it appears, from under the line at `top`.
-    Slide { top: f32 },
+    /// Comes to its place when it appears, from `from` above or below it.
+    /// Not drawn above `top`.
+    Slide { from: f32, top: f32 },
+    /// A small bar on the left, longer under the mouse.
+    Marker { rest: f32 },
+    /// Jumps when the number grows.
+    Jump { count: u32 },
+    /// A bar full up to `part`, 0 to 1.
+    Level { part: f32 },
 }
 
 /// A widget with a movement; its content is laid out as if it were not there.
@@ -153,29 +175,39 @@ struct State {
     colour: Tween<Color>,
     /// How long the present colour takes to go away.
     leaves: Duration,
-    /// How far down it has come, 0 to 1.
-    down: Tween<f32>,
+    /// How far it has come (0 to 1), or how long the bar is.
+    place: Tween<f32>,
+    count: u32,
+    jumped: Option<Instant>,
     /// The time of the last frame.
     now: Option<Instant>,
 }
 
 impl Moving<'_> {
     fn initial(&self) -> State {
-        let (colour, leaves) = match self.effect {
-            Effect::Fade { rest, leaves, .. } => (rest, leaves),
-            Effect::Slide { .. } => (Color::TRANSPARENT, Duration::ZERO),
-        };
-        State {
+        let mut state = State {
             key: self.key,
-            colour: Tween::still(colour),
-            leaves,
-            down: Tween::still(0.0),
+            colour: Tween::still(Color::TRANSPARENT),
+            leaves: Duration::ZERO,
+            place: Tween::still(0.0),
+            count: 0,
+            jumped: None,
             now: None,
+        };
+        match self.effect {
+            Effect::Fade { rest, leaves, .. } => {
+                state.colour = Tween::still(rest);
+                state.leaves = leaves;
+            }
+            Effect::Slide { .. } => {}
+            Effect::Marker { rest: at } | Effect::Level { part: at } => state.place = Tween::still(at),
+            Effect::Jump { count } => state.count = count,
         }
+        state
     }
 }
 
-fn number(a: f32, b: f32, k: f32) -> f32 {
+pub(super) fn number(a: f32, b: f32, k: f32) -> f32 {
     a + (b - a) * k
 }
 
@@ -281,8 +313,26 @@ impl Widget<Message, Theme, Renderer> for Moving<'_> {
                 state.colour.moving.is_some()
             }
             Effect::Slide { .. } => {
-                state.down.aim(1.0, *now, length(LENGTH), number);
-                state.down.moving.is_some()
+                state.place.aim(1.0, *now, length(LENGTH), number);
+                state.place.moving.is_some()
+            }
+            Effect::Marker { rest } => {
+                let over = cursor.is_over(layout.bounds());
+                let to = if over { rest.max(MARKER.1) } else { rest };
+                state.place.aim(to, *now, length(LENGTH), number);
+                state.place.moving.is_some()
+            }
+            Effect::Level { part } => {
+                state.place.aim(part, *now, length(PROGRESS), number);
+                state.place.moving.is_some()
+            }
+            Effect::Jump { count } => {
+                if count > state.count && !reduced() {
+                    state.jumped = Some(*now);
+                }
+                state.count = count;
+                state.jumped = state.jumped.filter(|start| *now < *start + JUMP);
+                state.jumped.is_some()
             }
         };
         if moving {
@@ -346,18 +396,68 @@ impl Widget<Message, Theme, Renderer> for Moving<'_> {
                 }
                 content(renderer);
             }
-            Effect::Slide { top } => {
-                let down = state.now.map_or(1.0, |now| state.down.value(now, number));
-                if down >= 1.0 {
+            Effect::Slide { from, top } => {
+                let place = state.now.map_or(1.0, |now| state.place.value(now, number));
+                if place >= 1.0 {
                     return content(renderer);
                 }
                 let mut below = layout.bounds();
                 below.y += top;
                 below.height = (below.height - top).max(0.0);
                 renderer.with_layer(below, |renderer| {
-                    renderer.with_translation(Vector::new(0.0, (down - 1.0) * SLIDE), content);
+                    renderer.with_translation(Vector::new(0.0, (1.0 - place) * from), content);
                 });
             }
+            Effect::Marker { rest } => {
+                content(renderer);
+                let height = state.now.map_or(rest, |now| state.place.value(now, number));
+                let bounds = layout.bounds();
+                if height > 0.0 {
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: Rectangle {
+                                x: bounds.x,
+                                y: bounds.center_y() - height / 2.0,
+                                width: MARKER.0,
+                                height,
+                            },
+                            border: iced::border::rounded(2.0),
+                            ..renderer::Quad::default()
+                        },
+                        pal::text(),
+                    );
+                }
+            }
+            Effect::Level { part } => {
+                content(renderer);
+                let part = state.now.map_or(part, |now| state.place.value(now, number));
+                let mut bounds = layout.bounds();
+                let radius = bounds.height / 2.0;
+                bounds.width *= part.clamp(0.0, 1.0);
+                if bounds.width > 0.0 {
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds,
+                            border: iced::border::rounded(radius),
+                            ..renderer::Quad::default()
+                        },
+                        pal::accent(),
+                    );
+                }
+            }
+            Effect::Jump { .. } => match (state.jumped, state.now) {
+                (Some(start), Some(now)) => {
+                    let scale = jump(now.saturating_duration_since(start), JUMP);
+                    let c = layout.bounds().center();
+                    let around = Transformation::translate(c.x, c.y)
+                        * Transformation::scale(scale)
+                        * Transformation::translate(-c.x, -c.y);
+                    renderer.with_layer(*viewport, |renderer| {
+                        renderer.with_transformation(around, content);
+                    });
+                }
+                _ => content(renderer),
+            },
         }
     }
 
@@ -397,13 +497,65 @@ pub fn background<'a>(
     })
 }
 
-/// A layer that comes down when it appears, from under the line at `top`.
-pub fn slide<'a>(content: impl Into<Element<'a, Message>>, top: f32, key: u64) -> Element<'a, Message> {
+/// How big something that jumps is: larger, a little smaller, as before.
+fn jump(elapsed: Duration, length: Duration) -> f32 {
+    let t = elapsed.as_secs_f32() / length.as_secs_f32();
+    1.0 + 0.5 * (-3.0 * t).exp() * (std::f32::consts::TAU * t.min(1.0)).sin()
+}
+
+/// To tell a thing from the others where the lists reuse the widgets.
+pub fn key(of: impl Hash) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    of.hash(&mut h);
+    h.finish()
+}
+
+fn moving<'a>(content: impl Into<Element<'a, Message>>, effect: Effect, key: u64) -> Element<'a, Message> {
     Element::new(Moving {
         content: content.into(),
-        effect: Effect::Slide { top },
+        effect,
         key,
     })
+}
+
+/// A small window that rises a little when it appears.
+pub fn rise<'a>(content: impl Into<Element<'a, Message>>, key: u64) -> Element<'a, Message> {
+    let effect = Effect::Slide {
+        from: NEAR,
+        top: -NEAR,
+    };
+    moving(content, effect, key)
+}
+
+/// A small window that comes down a little when it appears.
+pub fn drop_in<'a>(content: impl Into<Element<'a, Message>>, key: u64) -> Element<'a, Message> {
+    let effect = Effect::Slide {
+        from: -NEAR,
+        top: -NEAR,
+    };
+    moving(content, effect, key)
+}
+
+/// A server or folder in its column, with the marker `rest` high on its left.
+pub fn marked<'a>(content: impl Into<Element<'a, Message>>, rest: f32, key: u64) -> Element<'a, Message> {
+    moving(content, Effect::Marker { rest }, key)
+}
+
+/// Jumps when `count` grows.
+pub fn jumping<'a>(content: impl Into<Element<'a, Message>>, count: u32, key: u64) -> Element<'a, Message> {
+    moving(content, Effect::Jump { count }, key)
+}
+
+/// The bar of a download, full up to `part` (0 to 1).
+pub fn progress<'a>(part: f32) -> Element<'a, Message> {
+    let track = iced::widget::container(iced::widget::Space::new().width(160).height(6))
+        .style(super::style::rounded(pal::border(), 3.0));
+    moving(track, Effect::Level { part }, 0)
+}
+
+/// A layer that comes down when it appears, from under the line at `top`.
+pub fn slide<'a>(content: impl Into<Element<'a, Message>>, top: f32, key: u64) -> Element<'a, Message> {
+    moving(content, Effect::Slide { from: SLIDE, top }, key)
 }
 
 /// iced's button, whose background fades when the mouse comes and goes.
@@ -798,5 +950,48 @@ mod tests {
         );
         assert!(stage.frame(view(false), 10, false));
         assert!(!stage.frame(view(false), 160, false));
+    }
+
+    #[test]
+    fn the_marker_grows_under_the_mouse() {
+        let view = |rest, key| marked("x", rest, key);
+        let height = |stage: &Stage| {
+            let state = stage.tree.state.downcast_ref::<State>();
+            state.place.value(state.now.unwrap(), number)
+        };
+        let mut stage = Stage::new(&view(8.0, 1));
+        assert!(!stage.frame(view(8.0, 1), 0, false));
+        assert!(stage.frame(view(8.0, 1), 10, true));
+        assert!(!stage.frame(view(8.0, 1), 160, true));
+        assert_eq!(height(&stage), 14.0);
+        // Chosen: as long as it goes, also under the mouse.
+        assert!(stage.frame(view(22.0, 1), 170, true));
+        assert!(!stage.frame(view(22.0, 1), 330, true));
+        assert_eq!(height(&stage), 22.0);
+        // Another server in its place, after a folder opens: no movement.
+        assert!(!stage.frame(view(0.0, 2), 340, false));
+        assert_eq!(height(&stage), 0.0);
+    }
+
+    #[test]
+    fn a_number_jumps_only_when_it_grows() {
+        let view = |count, key| jumping("x", count, key);
+        let mut stage = Stage::new(&view(0, 1));
+        assert!(!stage.frame(view(0, 1), 0, false));
+        assert!(stage.frame(view(1, 1), 10, false), "the first one too");
+        assert!(stage.frame(view(1, 1), 200, false));
+        assert!(!stage.frame(view(1, 1), 300, false), "then it rests");
+        assert!(!stage.frame(view(0, 1), 310, false), "read: no jump");
+        assert!(!stage.frame(view(5, 2), 320, false), "another server");
+        assert!(jump(Duration::from_millis(50), JUMP) > 1.2);
+        assert!((jump(JUMP, JUMP) - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_download_moves_on_smoothly() {
+        let mut stage = Stage::new(&progress(0.1));
+        assert!(!stage.frame(progress(0.1), 0, false));
+        assert!(stage.frame(progress(0.5), 10, false));
+        assert!(!stage.frame(progress(0.5), 320, false));
     }
 }

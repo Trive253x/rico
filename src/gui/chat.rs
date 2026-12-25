@@ -242,7 +242,7 @@ impl Gui {
         }
         if can_send {
             if let Some(p) = self.mention.as_ref().filter(|p| !p.items.is_empty()) {
-                bars = bars.push(mention::view(p));
+                bars = bars.push(motion::rise(mention::view(p), 0));
             }
             if self.editing.is_some() {
                 bars = bars.push(compose::edit_bar());
@@ -858,12 +858,13 @@ pub(super) fn message_body<'a>(
                 emoji: re.emoji.clone(),
                 add: !re.me,
             });
-            r.push(
-                button(label)
-                    .on_press_maybe(toggle)
-                    .padding([2, 10])
-                    .style(reaction(re.me)),
-            )
+            let chip = button(label)
+                .on_press_maybe(toggle)
+                .padding([2, 10])
+                .style(reaction(re.me));
+            // It jumps when we add ours, not when we take it away.
+            let key = motion::key((&m.id, &re.emoji.id, &re.emoji.name));
+            r.push(motion::jumping(chip, u32::from(re.me), key))
         });
         col = col.push(chips);
     }
@@ -1323,6 +1324,11 @@ pub(super) fn media_box<'a>(
             .style(outlined)
             .into()
         }
+    };
+    // The full-screen view starts from here.
+    let picture = match &on_press {
+        Some(Message::OpenViewer(a)) => container(picture).id(flight::place(a)).into(),
+        _ => picture,
     };
     match on_press {
         Some(message) => mouse_area(picture)
