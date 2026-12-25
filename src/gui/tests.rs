@@ -1407,6 +1407,51 @@ fn previews_of_old_messages_too() {
 }
 
 #[test]
+fn the_picture_comes_from_the_chat_and_goes_back() {
+    use flight::Step;
+    let mut gui = demo();
+    let picture = gui.store.messages["1001"]
+        .iter()
+        .flat_map(|m| m.attachments.iter())
+        .find(|a| a.url == crate::demo::DEMO_IMAGE_URL)
+        .unwrap()
+        .clone();
+    let open = |gui: &mut Gui| {
+        let _ = gui.update(Message::OpenViewer(Box::new(picture.clone())));
+        gui.viewer.as_ref().map(|v| v.step)
+    };
+    let chat = iced::Rectangle::new((100.0, 200.0).into(), (210.0, 140.0).into());
+    assert_eq!(open(&mut gui), Some(Step::Asking));
+    let _ = gui.view();
+    let _ = gui.update(Message::ViewerFrom(Some(chat)));
+    assert_eq!(gui.viewer.as_ref().map(|v| v.step), Some(Step::From(chat)));
+    // Closing waits for the answer of the chat, then for the picture.
+    let _ = gui.update(Message::CloseViewer);
+    let _ = gui.update(Message::ViewerGone);
+    assert!(gui.viewer.is_some(), "it has not left yet");
+    let _ = gui.update(Message::ViewerBack(Some(chat)));
+    assert_eq!(gui.viewer.as_ref().map(|v| v.step), Some(Step::Back(chat)));
+    let _ = gui.view();
+    let _ = gui.update(Message::ViewerGone);
+    assert!(gui.viewer.is_none());
+
+    // The chat has moved: at once, both ways.
+    open(&mut gui);
+    let _ = gui.update(Message::ViewerFrom(None));
+    assert_eq!(gui.viewer.as_ref().map(|v| v.step), Some(Step::Open));
+    let _ = gui.update(Message::CloseViewer);
+    let _ = gui.update(Message::ViewerBack(None));
+    assert!(gui.viewer.is_none());
+
+    // Esc twice does not wait.
+    open(&mut gui);
+    let _ = gui.update(Message::ViewerFrom(Some(chat)));
+    let _ = gui.update(Message::ViewerBack(Some(chat)));
+    let _ = gui.update(Message::CloseViewer);
+    assert!(gui.viewer.is_none());
+}
+
+#[test]
 fn full_screen_view() {
     let mut gui = demo();
     let att = gui.store.messages["1001"]

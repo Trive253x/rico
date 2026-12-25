@@ -87,6 +87,8 @@ src/
 │   ├── folders.rs          server folders: column and editor
 │   ├── friends.rs          the Friends view: tabs, requests, add by username
 │   ├── anim.rs             widget for animated GIFs
+│   ├── flight.rs           the picture that moves from the chat to the
+│   │                       full-screen view and back
 │   ├── motion.rs           short animations: buttons, panels, switches,
 │   │                       highlight
 │   ├── picker.rs           GIF and emoji picker

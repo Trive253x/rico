@@ -10,7 +10,7 @@ use iced::widget::text::Shaping;
 use iced::widget::{column, container, mouse_area, opaque, row, scrollable, space, text, Column, Space};
 use iced::{Element, Length};
 
-use super::motion::button;
+use super::motion::{self, button};
 use super::style::*;
 use super::{avatar_with, Message, Preview, AVATAR_PX};
 use crate::discord::member_list::{Row, Status};
@@ -259,7 +259,7 @@ pub fn view<'a>(
     let card = mouse_area(card).on_press(Message::Noop);
     opaque(
         mouse_area(
-            container(card)
+            container(motion::drop_in(card, motion::key(&v.role_id)))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(Horizontal::Center)

@@ -18,7 +18,7 @@ use iced::alignment::Vertical;
 use iced::widget::{column, container, mouse_area, responsive, row, rule, slider, space, text, Space};
 use iced::{mouse, Element, Event, Length, Padding, Point, Rectangle, Size, Vector};
 
-use super::motion::button;
+use super::motion::{self, button};
 use super::style::{self, pal};
 use super::Message;
 use crate::i18n::t;
@@ -374,14 +374,17 @@ fn layer<'a>(at: Point, lines: Vec<Line>, close: Message) -> Element<'a, Message
                 };
             }
             let card = container(list).width(WIDTH).padding(4).style(style::card);
-            container(iced::widget::opaque(card))
-                .padding(Padding {
-                    top: corner.y,
-                    left: corner.x,
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .into()
+            container(motion::drop_in(
+                iced::widget::opaque(card),
+                motion::key((at.x.to_bits(), at.y.to_bits())),
+            ))
+            .padding(Padding {
+                top: corner.y,
+                left: corner.x,
+                right: 0.0,
+                bottom: 0.0,
+            })
+            .into()
         }),
     ]
     .into()
@@ -630,14 +633,17 @@ pub fn mod_view(p: &ModPopup) -> Element<'_, Message> {
                 .width(POPUP_WIDTH)
                 .padding(12)
                 .style(style::card);
-            container(iced::widget::opaque(card))
-                .padding(Padding {
-                    top: y,
-                    left: x,
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .into()
+            container(motion::drop_in(
+                iced::widget::opaque(card),
+                motion::key((at.x.to_bits(), at.y.to_bits())),
+            ))
+            .padding(Padding {
+                top: y,
+                left: x,
+                right: 0.0,
+                bottom: 0.0,
+            })
+            .into()
         }),
     ]
     .into()

@@ -602,7 +602,7 @@ pub(super) fn rail_button(
     } else {
         0.0
     };
-    let marker = container(Space::new().width(3).height(marker_height)).style(rounded(pal::text(), 2.0));
+    let key = motion::key(&name);
     // The server icon, already cut to a rounded square; until it arrives (or
     // if the server has none) the initials.
     let icon = match image {
@@ -625,15 +625,14 @@ pub(super) fn rail_button(
     }
     .on_press(on_press);
     let with_tip = tooltip(
-        with_mentions(icon, mentions),
+        with_mentions(icon, mentions, key),
         text(name).size(12).shaping(Shaping::Advanced),
         tooltip::Position::Right,
     )
     .padding(6)
     .style(style::tooltip);
-    row![marker, Space::new().width(7), with_tip, Space::new().width(10)]
-        .align_y(Vertical::Center)
-        .into()
+    let line = row![Space::new().width(10), with_tip, Space::new().width(10)].align_y(Vertical::Center);
+    motion::marked(line, marker_height, key)
 }
 
 /// The red number of mentions waiting ("99+" above 99).
@@ -646,22 +645,26 @@ pub(super) fn mention_badge<'a>(n: u32) -> Element<'a, Message> {
 }
 
 /// An icon of the server column with the mentions waiting at its
-/// bottom-right corner, as on Discord.
+/// bottom-right corner, as on Discord. `key` tells it from the others.
 pub(super) fn with_mentions<'a>(
     icon: impl Into<Element<'a, Message>>,
     mentions: u32,
+    key: u64,
 ) -> Element<'a, Message> {
-    if mentions == 0 {
-        return icon.into();
-    }
+    // The same widgets also without mentions: the first one jumps too.
+    let (right, bottom) = if mentions == 0 { (0.0, 0.0) } else { (4.0, 2.0) };
+    let badge = if mentions == 0 {
+        Space::new().into()
+    } else {
+        mention_badge(mentions)
+    };
     iced::widget::stack![
         container(icon).padding(Padding {
-            top: 0.0,
-            right: 4.0,
-            bottom: 2.0,
-            left: 0.0
+            right,
+            bottom,
+            ..Padding::ZERO
         }),
-        container(mention_badge(mentions))
+        container(motion::jumping(badge, mentions, key))
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(Horizontal::Right)

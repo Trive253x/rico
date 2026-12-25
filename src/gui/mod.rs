@@ -12,6 +12,7 @@ mod chat;
 mod compose;
 mod context;
 mod covered;
+mod flight;
 mod folders;
 mod found;
 mod friends;
@@ -332,6 +333,8 @@ pub struct ImageViewer {
     /// Preview already downloaded, shown while the large version arrives.
     preview: Option<img::Handle>,
     save: SaveState,
+    /// The picture coming from the chat, or going back there.
+    step: flight::Step,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -544,6 +547,12 @@ pub enum Message {
         result: Result<Vec<u8>, String>,
     },
     CloseViewer,
+    /// Where the picture is in the chat (`None`: not on screen), to start
+    /// from there and to go back there.
+    ViewerFrom(Option<iced::Rectangle>),
+    ViewerBack(Option<iced::Rectangle>),
+    /// It went back.
+    ViewerGone,
     SaveAttachment,
     Saved(Result<PathBuf, String>),
     ShowInFolder(PathBuf),
@@ -1450,6 +1459,9 @@ impl Gui {
             | Message::OpenViewer(..)
             | Message::ViewerLoaded { .. }
             | Message::CloseViewer
+            | Message::ViewerFrom(..)
+            | Message::ViewerBack(..)
+            | Message::ViewerGone
             | Message::SaveAttachment
             | Message::Saved(..)
             | Message::ShowInFolder(..)
@@ -2029,7 +2041,7 @@ impl Gui {
             layers = layers.push(stack![
                 mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
                     .on_press(Message::ClosePicker),
-                panel
+                motion::rise(panel, 0)
             ]);
         }
         if let Some(p) = self.panel_shown().filter(|_| self.screen == Screen::Main) {

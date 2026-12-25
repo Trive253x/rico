@@ -151,6 +151,10 @@ impl Animation {
     }
 
     /// Size of the original file (bytes), for the log.
+    pub fn first(&self) -> img::Handle {
+        self.0.first.clone()
+    }
+
     pub fn source_len(&self) -> usize {
         self.0.source.as_ref().map_or(0, |s| s.len())
     }
