@@ -111,7 +111,7 @@ fn role_color(color: u32) -> Color {
     if color == 0 {
         pal::text()
     } else {
-        Color::from_rgb8((color >> 16) as u8, (color >> 8) as u8, color as u8)
+        style::role_name(color)
     }
 }
 

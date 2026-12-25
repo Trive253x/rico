@@ -8,7 +8,7 @@ use iced::{font, Background, Border, Color, Font, Shadow, Theme};
 
 pub use crate::settings::ThemeChoice;
 
-const fn rgb(hex: u32) -> Color {
+pub const fn rgb(hex: u32) -> Color {
     Color::from_rgb(
         ((hex >> 16) & 0xff) as f32 / 255.0,
         ((hex >> 8) & 0xff) as f32 / 255.0,
@@ -429,6 +429,48 @@ pub fn theme() -> Theme {
             danger: pal::red(),
         },
     )
+}
+
+fn luminance(c: Color) -> f32 {
+    let lin = |v: f32| {
+        if v <= 0.039_28 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// How much two colours stand apart, from 1 (the same) to 21 (WCAG).
+fn contrast(a: Color, b: Color) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The colour of a role, for a name written on a panel. Anyone can choose any
+/// colour: one that would disappear there goes towards the text's colour,
+/// only as far as needed to be read. The others stay as they are.
+pub fn role_name(c: u32) -> Color {
+    readable(rgb(c), pal::panel(), pal::text())
+}
+
+fn readable(colour: Color, back: Color, text: Color) -> Color {
+    if contrast(colour, back) >= 3.0 {
+        return colour;
+    }
+    let part = |from: f32, to: f32, k: f32| from + (to - from) * k;
+    (1..20u8)
+        .map(|step| f32::from(step) / 20.0)
+        .map(|k| {
+            Color::from_rgb(
+                part(colour.r, text.r, k),
+                part(colour.g, text.g, k),
+                part(colour.b, text.b, k),
+            )
+        })
+        .find(|c| contrast(*c, back) >= 4.5)
+        .unwrap_or(text)
 }
 
 /// Stable colour for a user (avatar and name).
@@ -882,20 +924,25 @@ pub fn thin_scrollbar(_: &Theme, status: scrollable::Status) -> scrollable::Styl
 mod tests {
     use super::*;
 
-    fn luminance(c: Color) -> f32 {
-        let lin = |v: f32| {
-            if v <= 0.039_28 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
+    #[test]
+    fn names_are_readable_whatever_the_colour_of_the_role() {
+        for (i, p) in PALETTES.iter().enumerate() {
+            for c in [
+                0x0001_0101,
+                0x0011_1214,
+                0x0020_2a6b,
+                0x005c_1220,
+                0x00f1_e05a,
+                0x00ff_ffff,
+            ] {
+                let name = readable(rgb(c), p.panel, p.text);
+                if contrast(rgb(c), p.panel) >= 3.0 {
+                    assert_eq!(name, rgb(c), "theme {i}, {c:06x}: already readable");
+                } else {
+                    assert!(contrast(name, p.panel) >= 4.5, "theme {i}, {c:06x}");
+                }
             }
-        };
-        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
-    }
-
-    fn contrast(a: Color, b: Color) -> f32 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        }
     }
 
     #[test]
