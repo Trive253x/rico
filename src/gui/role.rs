@@ -7,11 +7,10 @@ use std::collections::HashMap;
 
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::text::Shaping;
-use iced::widget::{
-    button, column, container, mouse_area, opaque, row, scrollable, space, text, Column, Space,
-};
+use iced::widget::{column, container, mouse_area, opaque, row, scrollable, space, text, Column, Space};
 use iced::{Element, Length};
 
+use super::motion::button;
 use super::style::*;
 use super::{avatar_with, Message, Preview, AVATAR_PX};
 use crate::discord::member_list::{Row, Status};

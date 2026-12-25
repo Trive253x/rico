@@ -7,10 +7,11 @@ use std::sync::LazyLock;
 use iced::alignment::Vertical;
 use iced::widget::svg;
 use iced::widget::text::Shaping;
-use iced::widget::{button, column, container, row, space, text, tooltip};
+use iced::widget::{column, container, row, space, text, tooltip};
 use iced::{Element, Length};
 
 use super::icons::{self, icon};
+use super::motion::button;
 use super::style::*;
 use super::{dot, Message};
 use crate::discord::voice::{Encryption, VoiceHandle, VoiceServer, VoiceStats};

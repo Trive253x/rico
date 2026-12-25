@@ -6,11 +6,11 @@
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::text::Shaping;
 use iced::widget::{
-    button, column, container, opaque, pick_list, row, rule, scrollable, slider, space, text, toggler,
-    Column, Space,
+    column, container, opaque, pick_list, row, rule, scrollable, slider, space, text, Column, Space,
 };
 use iced::{Element, Length, Padding};
 
+use super::motion::{self, button};
 use super::style::*;
 use super::Message;
 use crate::audio::{AudioSettings, MAX_GAIN};
@@ -70,6 +70,7 @@ pub enum Change {
     Compact(bool),
     Clock24h(bool),
     Autoplay(bool),
+    ReduceMotion(bool),
     ShowImages(bool),
     ShowReactions(bool),
     GifPickerPreviews(bool),
@@ -132,6 +133,7 @@ pub fn apply(s: &mut Settings, change: Change) {
         Change::Compact(on) => s.compact = on,
         Change::Clock24h(on) => s.clock_24h = on,
         Change::Autoplay(on) => s.autoplay = on,
+        Change::ReduceMotion(on) => s.reduce_motion = Some(on),
         Change::ShowImages(on) => s.show_images = on,
         Change::ShowReactions(on) => s.show_reactions = on,
         Change::GifPickerPreviews(on) => s.gif_picker_previews = on,
@@ -340,9 +342,7 @@ fn switch<'a>(label: &str, help: &str, on: bool, change: fn(bool) -> Change) -> 
         row![
             text(label.to_string()).size(14).shaping(Shaping::Advanced),
             space::horizontal(),
-            toggler(on)
-                .on_toggle(move |v| Message::Setting(change(v)))
-                .size(20),
+            motion::switch(on, Some(move |v| Message::Setting(change(v)))),
         ]
         .align_y(Vertical::Center),
         note(help),
@@ -523,7 +523,8 @@ fn theme_card(choice: ThemeChoice, selected: bool, system_dark: bool) -> Element
 }
 
 fn accessibility(s: &Settings) -> Element<'_, Message> {
-    section(vec![switch(
+    section(vec![
+        switch(
         t("Play GIFs and animated emojis", "Riproduci GIF ed emoji animate"),
         t(
             "When off they stay still and play only while the mouse is over them.",
@@ -531,7 +532,17 @@ fn accessibility(s: &Settings) -> Element<'_, Message> {
         ),
         s.autoplay,
         Change::Autoplay,
-    )])
+    ),
+        switch(
+            t("Reduce animations", "Riduci animazioni"),
+            t(
+                "Panels, buttons and switches change at once. Until you choose, Rico does like Windows.",
+                "Pannelli, pulsanti e interruttori cambiano di colpo. Finché non scegli, Rico fa come Windows.",
+            ),
+            motion::reduced(),
+            Change::ReduceMotion,
+        ),
+    ])
 }
 
 fn voice<'a>(p: &'a Panel, a: &'a AudioSettings, download: &'a ModelDownload) -> Element<'a, Message> {
@@ -635,12 +646,11 @@ fn voice<'a>(p: &'a Panel, a: &'a AudioSettings, download: &'a ModelDownload) ->
         .push_to_talk_key
         .as_deref()
         .and_then(crate::audio::hotkey::Hotkey::parse);
-    let ptt_switch = toggler(a.push_to_talk).size(20);
-    let ptt_switch = if key.is_some() {
-        ptt_switch.on_toggle(|v| Message::Setting(Change::PushToTalk(v)))
-    } else {
-        ptt_switch
-    };
+    let ptt_switch = motion::switch(
+        a.push_to_talk,
+        key.is_some()
+            .then_some(|v| Message::Setting(Change::PushToTalk(v))),
+    );
     items.push(
         column![
             row![
@@ -1054,6 +1064,10 @@ mod tests {
         assert_eq!(s.audio.output_volume, 1.5);
         assert_eq!(s.audio.input_device.as_deref(), Some("USB mic"));
         assert!(!s.autoplay);
+        // Like the system until the user chooses, also to have them.
+        assert_eq!(s.reduce_motion, None);
+        apply(&mut s, Change::ReduceMotion(false));
+        assert_eq!(s.reduce_motion, Some(false));
         assert!(Change::Zoom(1.0).is_drag() && !Change::Compact(true).is_drag());
         assert!(Change::Sensitivity(-30.0).is_audio() && !Change::Theme(ThemeChoice::Red).is_audio());
     }

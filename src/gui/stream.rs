@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::image as img;
 use iced::widget::text::Shaping;
-use iced::widget::{button, column, container, mouse_area, opaque, row, space, text};
+use iced::widget::{column, container, mouse_area, opaque, row, space, text};
 use iced::{ContentFit, Element, Length};
 
+use super::motion::button;
 use super::style::*;
 use super::{Message, Preview};
 use crate::i18n::t;

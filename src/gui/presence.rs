@@ -9,10 +9,11 @@ use std::fmt;
 
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{
-    button, column, container, mouse_area, opaque, pick_list, row, rule, space, text, text_input, Space,
+    column, container, mouse_area, opaque, pick_list, row, rule, space, text, text_input, Space,
 };
 use iced::{Color, Element, Length, Padding};
 
+use super::motion::button;
 use super::style::{self, ghost, list_item, pal, primary, SEMIBOLD};
 use super::Message;
 use crate::discord::folders::{CustomStatus, Presence, StatusSettings, MAX_CUSTOM_STATUS};

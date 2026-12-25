@@ -7,7 +7,19 @@ next pull requests add their entries to the same "unreleased" section, which
 gets its date from the first pull request of the following cycle. Numbers in
 brackets are pull requests.
 
-## 0.22.0 — unreleased
+## 0.23.0 — unreleased
+
+- **Short animations** (150 ms): the panels under the header (search,
+  threads, pins) come down from it, the background of buttons, channels and
+  messages fades under the mouse, the switches of the settings slide, and
+  the highlight of a message you went to fades out instead of vanishing.
+  Closing stays immediate. Rico draws only while something moves, at most
+  about 60 times a second; at rest nothing changes.
+- **Reduce animations** (Settings › Accessibility) turns them all off. Until
+  you choose, Rico follows Windows (Accessibility › Visual effects ›
+  Animation effects), also when it changes.
+
+## 0.22.0 — 2026-12-25
 
 - **Threads**: the threads you joined are under their channel in the list,
   in the terminal interface too, with unread marks and mentions; they open

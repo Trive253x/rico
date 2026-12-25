@@ -10,11 +10,10 @@ use std::collections::{HashMap, HashSet};
 
 use iced::alignment::Vertical;
 use iced::widget::text::Shaping;
-use iced::widget::{
-    button, column, container, row, scrollable, space, stack, text, text_input, Column, Space,
-};
+use iced::widget::{column, container, row, scrollable, space, stack, text, text_input, Column, Space};
 use iced::{Element, Length, Padding, Task};
 
+use super::motion::button;
 use super::style::*;
 use super::{avatar_with, hline, Gui, Message, Preview, AVATAR_PX};
 use crate::discord::member_list::Status;

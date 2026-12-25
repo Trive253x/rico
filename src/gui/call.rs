@@ -19,10 +19,11 @@ use std::sync::{Arc, Mutex};
 
 use iced::alignment::Vertical;
 use iced::widget::text::Shaping;
-use iced::widget::{button, column, container, opaque, row, scrollable, space, stack, text};
+use iced::widget::{column, container, opaque, row, scrollable, space, stack, text};
 use iced::{border, Border, Element, Length};
 
 use super::icons;
+use super::motion::button;
 use super::stream::{self as stream_ui, HoverPreview, StreamRef};
 use super::style::*;
 use super::voice::{self as voice_ui, VoiceUi};

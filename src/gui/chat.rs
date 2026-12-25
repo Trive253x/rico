@@ -490,7 +490,8 @@ impl Gui {
             };
 
             let hovered = self.hovered.as_deref() == Some(m.id.as_str());
-            let background = if self.highlight.as_deref() == Some(m.id.as_str()) {
+            let highlighted = self.highlight.as_deref() == Some(m.id.as_str());
+            let background = if highlighted {
                 Some(pal::selected())
             } else if mentions_me {
                 Some(pal::mention_bg())
@@ -514,11 +515,8 @@ impl Gui {
                     right: 12.0,
                     bottom: 2.0,
                     left: 16.0,
-                })
-                .style(move |_| container::Style {
-                    background: background.map(iced::Background::Color),
-                    ..Default::default()
                 });
+            let item = motion::background(item, background, highlighted, m.id.parse().unwrap_or_default());
             // The actions only over the message under the mouse (or the one
             // waiting for the delete confirmation): computed for one message.
             let confirming = self.confirm_delete.as_deref() == Some(m.id.as_str());

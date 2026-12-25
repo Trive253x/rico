@@ -106,7 +106,7 @@ impl Gui {
                 self.apply_look();
                 let mut tasks = Vec::new();
                 if self.settings.theme == ThemeChoice::System && theme_before != ThemeChoice::System {
-                    tasks.push(check_system_theme());
+                    tasks.push(self.check_system());
                 }
                 if audio {
                     self.push_audio();
@@ -131,6 +131,10 @@ impl Gui {
             }
             Message::SystemTheme(dark) if dark != self.system_dark => {
                 self.system_dark = dark;
+                self.apply_look();
+            }
+            Message::SystemStill(still) if still != self.system_still => {
+                self.system_still = still;
                 self.apply_look();
             }
             Message::ToggleLanguage => {

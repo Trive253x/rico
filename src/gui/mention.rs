@@ -8,9 +8,10 @@
 
 use iced::alignment::Vertical;
 use iced::widget::text::Shaping;
-use iced::widget::{button, column, container, row, text, Column};
+use iced::widget::{column, container, row, text, Column};
 use iced::{Color, Element, Length};
 
+use super::motion::button;
 use super::style::{self, pal, SEMIBOLD};
 use super::Message;
 use crate::i18n::t;

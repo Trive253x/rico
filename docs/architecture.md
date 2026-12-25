@@ -87,6 +87,8 @@ src/
 │   ├── folders.rs          server folders: column and editor
 │   ├── friends.rs          the Friends view: tabs, requests, add by username
 │   ├── anim.rs             widget for animated GIFs
+│   ├── motion.rs           short animations: buttons, panels, switches,
+│   │                       highlight
 │   ├── picker.rs           GIF and emoji picker
 │   ├── compose.rs          reply, edit and delete bars, files to upload,
 │   │                       actions over the message under the mouse
@@ -209,6 +211,12 @@ Choices that matter:
   next frame, only while visible, rounded up to a common 33 ms grid: several
   GIFs share the same redraws (at most ~30 a second for the whole window) and
   late frames are skipped so the speed stays right.
+- **Short animations** (`gui/motion.rs`): the background of the buttons and
+  of the messages, the panels under the header, the switches. The widgets
+  animate by themselves, without rebuilding the interface, and ask for the
+  next frame (16 ms later, as each one draws the whole window) only while
+  they move. "Reduce animations", or Windows' own setting, makes them arrive
+  at once.
 - **Small images** (server emojis, avatars, server icons, profile banners):
   separate cache (`small_images`, at most 800) with its own download limit;
   avatars and icons are decoded and cut to shape off the interface thread, so

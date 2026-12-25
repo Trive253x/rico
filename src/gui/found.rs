@@ -15,7 +15,7 @@ const MAX_CHARS: usize = 400;
 const MAX_LINES: usize = 8;
 const WIDTH: f32 = 400.0;
 /// Where the channel's header ends, from the top of the window.
-const UNDER_HEADER: f32 = 80.0;
+pub const UNDER_HEADER: f32 = 80.0;
 
 /// One at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

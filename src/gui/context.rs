@@ -15,11 +15,10 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{overlay, renderer, Clipboard, Shell, Widget};
 use iced::alignment::Vertical;
-use iced::widget::{
-    button, column, container, mouse_area, responsive, row, rule, slider, space, text, Space,
-};
+use iced::widget::{column, container, mouse_area, responsive, row, rule, slider, space, text, Space};
 use iced::{mouse, Element, Event, Length, Padding, Point, Rectangle, Size, Vector};
 
+use super::motion::button;
 use super::style::{self, pal};
 use super::Message;
 use crate::i18n::t;

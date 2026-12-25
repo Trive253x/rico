@@ -1,6 +1,6 @@
 [package]
 name = "rico"
-version = "0.22.0"
+version = "0.23.0"
 edition = "2021"
 rust-version = "1.91"
 description = "A lightweight, native alternative Discord client"
@@ -160,8 +160,8 @@ tauri-winrt-notification = "0.8"
 windows-registry = "0.6"
 # The webcam in calls (Windows.Media.Capture, WinRT), on the `windows` crate
 # windows-capture already brings: only the features it needs, safe calls,
-# no `unsafe` of ours. Only `capture::camera` uses it. Approved by the owner
-# (2026-12-11).
+# no `unsafe` of ours. Used by `capture::camera`, approved by the owner
+# (2026-12-11), and to read if Windows shows animations (`UISettings`).
 windows = { version = "0.62", features = [
     "Foundation_Collections",
     "Graphics_Imaging",
@@ -169,6 +169,7 @@ windows = { version = "0.62", features = [
     "Media_Capture_Frames",
     "Media_MediaProperties",
     "Storage_Streams",
+    "UI_ViewManagement",
 ] }
 # A 1 ms system timer during calls (timeBeginPeriod in winmm.dll): the 20 ms
 # voice timer fired late without it. The version already in the tree; only
