@@ -23,6 +23,8 @@ brackets are pull requests.
   above or below; the marker of a server gets longer under the mouse and when
   the server is chosen; the number of mentions jumps when it grows, and a
   reaction when you add it.
+- A watched stream shrinks to the mini player and grows back from it, keeping
+  its proportions.
 - The download of an update has a bar, which moves on smoothly.
 - **Reduce animations** (Settings › Accessibility) turns them all off. Until
   you choose, Rico follows Windows (Accessibility › Visual effects ›
