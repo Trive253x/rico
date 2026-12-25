@@ -66,7 +66,7 @@ pub(super) fn length(wanted: Duration) -> Duration {
     }
 }
 
-pub(super) fn next_frame(shell: &mut Shell<'_, Message>, now: Instant) {
+pub(super) fn next_frame<M>(shell: &mut Shell<'_, M>, now: Instant) {
     shell.request_redraw_at(window::RedrawRequest::At(now + FRAME));
 }
 

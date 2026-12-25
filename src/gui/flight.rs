@@ -21,7 +21,7 @@ use super::Message;
 use crate::discord::models::Attachment;
 
 /// It goes further than a panel: a bit longer.
-const LENGTH: Duration = Duration::from_millis(210);
+pub(super) const LENGTH: Duration = Duration::from_millis(210);
 /// Room around the full-screen view.
 pub const MARGIN: f32 = 32.0;
 /// The part of the view where the picture is.
@@ -149,7 +149,7 @@ impl Flight<'_> {
 }
 
 /// The largest rectangle with the proportions of `size` in the middle of `area`.
-fn contained(size: Size, area: Rectangle) -> Rectangle {
+pub(super) fn contained(size: Size, area: Rectangle) -> Rectangle {
     let scale = (area.width / size.width.max(1.0)).min(area.height / size.height.max(1.0));
     let (width, height) = (size.width.max(1.0) * scale, size.height.max(1.0) * scale);
     Rectangle {
@@ -160,12 +160,15 @@ fn contained(size: Size, area: Rectangle) -> Rectangle {
     }
 }
 
-fn between(a: Rectangle, b: Rectangle, k: f32) -> Rectangle {
+/// On the way from `a` to `b`, in whole pixels: the renderer without a
+/// graphics card would leave a trace of the edges behind.
+pub(super) fn between(a: Rectangle, b: Rectangle, k: f32) -> Rectangle {
+    let part = |a, b| motion::number(a, b, k).round();
     Rectangle {
-        x: motion::number(a.x, b.x, k),
-        y: motion::number(a.y, b.y, k),
-        width: motion::number(a.width, b.width, k),
-        height: motion::number(a.height, b.height, k),
+        x: part(a.x, b.x),
+        y: part(a.y, b.y),
+        width: part(a.width, b.width),
+        height: part(a.height, b.height),
     }
 }
 

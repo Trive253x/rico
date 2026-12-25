@@ -219,6 +219,9 @@ Choices that matter:
   next frame (16 ms later, as each one draws the whole window) only while
   they move. "Reduce animations", or Windows' own setting, makes them arrive
   at once.
+  A picture that opens in full screen (`gui/flight.rs`) asks the
+  chat's widgets where it is. The video of a stream remembers where it was
+  last drawn, so its next view (mini player, big one) starts from there.
 - **Small images** (server emojis, avatars, server icons, profile banners):
   separate cache (`small_images`, at most 800) with its own download limit;
   avatars and icons are decoded and cut to shape off the interface thread, so

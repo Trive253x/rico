@@ -29,8 +29,9 @@ use iced::widget::text::Shaping;
 use iced::widget::{column, container, mouse_area, opaque, row, rule, slider, space, stack, text};
 use iced::{border, mouse, window, Border, ContentFit, Element, Event, Length, Rectangle, Rotation, Size};
 
+use super::flight;
 use super::icons::{self, icon};
-use super::motion::button;
+use super::motion::{self, button, Tween};
 use super::stream::{self as stream_ui, StreamRef};
 use super::style::*;
 use super::voice::{self as voice_ui, control_button, VoiceUi};
@@ -49,6 +50,8 @@ const POLL: Duration = Duration::from_millis(33);
 const IDLE_POLLS: u32 = 30;
 /// ...but every this often, back to [`POLL`] as soon as a picture comes.
 const SLOW_POLL: Duration = Duration::from_millis(100);
+/// A view shown until this long ago has just been replaced by another one.
+const JUST_NOW: Duration = Duration::from_millis(500);
 /// While the controls show, the mouse is listened to again this long after
 /// its last move (not at every move: each one rebuilds the window).
 const MOVE_RESAMPLE: Duration = Duration::from_millis(1000);
@@ -85,6 +88,9 @@ pub struct FrameSlot {
     picture: Mutex<Option<(img::Handle, u32, u32)>>,
     /// Changes at every new picture.
     seq: AtomicU64,
+    /// Where it was last drawn in the window, and when: the next view of the
+    /// same stream (the mini player, the big one) starts from there.
+    shown: Mutex<Option<(Rectangle, Instant)>>,
 }
 
 impl FrameSlot {
@@ -103,6 +109,12 @@ impl FrameSlot {
 
     fn latest(&self) -> Option<(img::Handle, u32, u32)> {
         self.picture.lock().ok().and_then(|p| p.clone())
+    }
+
+    /// Where a view that has just gone away was showing it.
+    fn shown_until_now(&self, now: Instant) -> Option<Rectangle> {
+        let (at, when) = (*self.shown.lock().ok()?)?;
+        (now.saturating_duration_since(when) < JUST_NOW).then_some(at)
     }
 
     pub fn size(&self) -> Option<(u32, u32)> {
@@ -455,7 +467,7 @@ pub fn stage<'a>(
     layout: WindowLayout,
 ) -> Element<'a, Message> {
     let video = mouse_area(
-        container(VideoView::new(w.frames.clone()))
+        container(VideoView::new(w.frames.clone()).travels())
             .width(Length::Fill)
             .height(Length::Fill)
             .style(fill(iced::Color::BLACK)),
@@ -757,7 +769,7 @@ pub fn mini_view<'a>(
     ]
     .spacing(6);
     let video = stack![mouse_area(
-        container(VideoView::new(w.frames.clone()))
+        container(VideoView::new(w.frames.clone()).travels())
             .width(Length::Fill)
             .height(Length::Fill)
             .style(fill(iced::Color::BLACK)),
@@ -1035,6 +1047,7 @@ fn tooltip_hint<'a>(content: Element<'a, Message>, tip: &str) -> Element<'a, Mes
 pub struct VideoView {
     frames: Arc<FrameSlot>,
     fit: ContentFit,
+    travels: bool,
 }
 
 impl VideoView {
@@ -1042,7 +1055,15 @@ impl VideoView {
         Self {
             frames,
             fit: ContentFit::Contain,
+            travels: false,
         }
+    }
+
+    /// Starts from where the previous view of the stream was, shrinking or
+    /// growing to its place. Not inside a list that scrolls.
+    pub fn travels(mut self) -> Self {
+        self.travels = true;
+        self
     }
 
     /// Fills its space, cutting the edges (a webcam in its tile).
@@ -1055,7 +1076,6 @@ impl VideoView {
 /// How many times the video's state was rebuilt while showing a stream.
 static VIEW_RESETS: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Default)]
 struct ViewState {
     seq: u64,
     /// Looks in a row without a new picture.
@@ -1064,6 +1084,22 @@ struct ViewState {
     /// Keeps the shown picture in the GPU memory: with it iced draws the
     /// picture in the next frame for sure.
     allocation: Option<core_image::Allocation>,
+    /// Where the previous view was, and how far from there (0 to 1).
+    from: Option<Rectangle>,
+    out: Tween<f32>,
+    /// The time of the first frame and of the last one.
+    first: Option<Instant>,
+    now: Option<Instant>,
+}
+
+impl ViewState {
+    /// Where the picture is now, on its way to `place`; `None` once there.
+    fn travelling(&self, place: Rectangle) -> Option<Rectangle> {
+        let k = self.out.value(self.now?, motion::number);
+        self.from
+            .filter(|_| k < 1.0)
+            .map(|from| flight::between(from, place, k))
+    }
 }
 
 /// When to look for a picture again: often while pictures come, less
@@ -1104,6 +1140,10 @@ where
             idle_polls: 0,
             picture,
             allocation: None,
+            from: None,
+            out: Tween::still(0.0),
+            first: None,
+            now: None,
         })
     }
 
@@ -1115,7 +1155,7 @@ where
         &mut self,
         tree: &mut Tree,
         event: &Event,
-        _layout: Layout<'_>,
+        layout: Layout<'_>,
         _cursor: mouse::Cursor,
         renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
@@ -1153,6 +1193,32 @@ where
                 }
             }
         }
+        if let Some((w, h)) = self.frames.size().filter(|_| self.travels) {
+            let first = *state.first.get_or_insert_with(|| {
+                state.from = self.frames.shown_until_now(now);
+                now
+            });
+            // From the second frame (iced can announce one twice): the first
+            // one draws the rest of the window anew, and could take as long
+            // as the whole movement.
+            if now > first {
+                let length = if state.from.is_some() {
+                    motion::length(flight::LENGTH)
+                } else {
+                    Duration::ZERO
+                };
+                state.out.aim(1.0, now, length, motion::number);
+            }
+            state.now = Some(now);
+            let place = flight::contained(Size::new(w as f32, h as f32), layout.bounds());
+            let moving = state.travelling(place);
+            if moving.is_some() {
+                motion::next_frame(shell, now);
+            }
+            if let Ok(mut shown) = self.frames.shown.lock() {
+                *shown = Some((moving.unwrap_or(place), now));
+            }
+        }
         shell.request_redraw_at(window::RedrawRequest::At(now + next_poll(state.idle_polls)));
     }
 
@@ -1179,6 +1245,22 @@ where
                 None => return,
             },
         };
+        let place = |(_, w, h)| flight::contained(Size::new(w as f32, h as f32), layout.bounds());
+        if let Some(at) = self
+            .frames
+            .latest()
+            .filter(|_| self.travels)
+            .and_then(|p| state.travelling(place(p)))
+        {
+            // Over everything, also outside of this view.
+            // Without a graphics card the edges are drawn one pixel further,
+            // and that pixel stays there: cut away.
+            let seen = at.shrink(1.0);
+            renderer.with_layer(seen, |renderer| {
+                renderer.draw_image(core_image::Image::new(handle.clone()), at, seen);
+            });
+            return;
+        }
         img::draw(
             renderer,
             layout,
@@ -1255,6 +1337,60 @@ mod watching_tests {
             true,
             1.0,
         )
+    }
+
+    #[test]
+    fn the_mini_player_starts_from_the_big_view() {
+        let slot = Arc::new(FrameSlot::default());
+        slot.sink()(Picture {
+            width: 160,
+            height: 90,
+            rgba: vec![0; 160 * 90 * 4],
+        });
+        let mut renderer = crate::gui::tests::software_renderer();
+        let start = Instant::now();
+        // A view of the stream `width` wide, drawn `ms` after the start.
+        let mut frame = |tree: &mut Option<Tree>, width: f32, ms: u64| -> Rectangle {
+            let mut view: Element<'_, Message> = VideoView::new(slot.clone()).travels().into();
+            let tree = tree.get_or_insert_with(|| Tree::new(&view));
+            let size = Size::new(width, width * 9.0 / 16.0);
+            let node = view
+                .as_widget_mut()
+                .layout(tree, &renderer, &layout::Limits::new(Size::ZERO, size));
+            view.as_widget_mut().update(
+                tree,
+                &Event::Window(window::Event::RedrawRequested(start + Duration::from_millis(ms))),
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Shell::new(&mut Vec::new()),
+                &Rectangle::with_size(size),
+            );
+            view.as_widget().draw(
+                tree,
+                &mut renderer,
+                &iced::Theme::Dark,
+                &renderer::Style::default(),
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &Rectangle::with_size(size),
+            );
+            slot.shown.lock().unwrap().unwrap().0
+        };
+        // The first view: there at once.
+        let mut big = None;
+        assert_eq!(frame(&mut big, 1600.0, 0).width, 1600.0);
+        // The mini player takes its place: from as big as that, to its own.
+        let mut mini = None;
+        assert_eq!(frame(&mut mini, 400.0, 30).width, 1600.0);
+        assert_eq!(frame(&mut mini, 400.0, 30).width, 1600.0, "announced twice");
+        assert_eq!(frame(&mut mini, 400.0, 400).width, 1600.0, "a slow first frame");
+        let half = frame(&mut mini, 400.0, 470).width;
+        assert!(400.0 < half && half < 1600.0, "{half}");
+        assert_eq!(frame(&mut mini, 400.0, 620).width, 400.0);
+        // Opened again much later: nothing to start from.
+        assert_eq!(frame(&mut None, 1600.0, 5000).width, 1600.0);
     }
 
     #[test]

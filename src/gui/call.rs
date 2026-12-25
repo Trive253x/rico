@@ -364,7 +364,7 @@ const TILE_BUTTON: f32 = 32.0;
 fn live_tile<'a>(c: Context<'a>, w: &'a WatchUi, size: (f32, f32)) -> Element<'a, Message> {
     let user = w.stream.user_id.clone();
     let name = w.stream.streamer_name(c.store);
-    let video = stack![VideoView::new(w.frames.clone())];
+    let video = stack![VideoView::new(w.frames.clone()).travels()];
     let video = match super::watch::ended_notice(w, 13) {
         Some(notice) => video.push(notice),
         None => video,
