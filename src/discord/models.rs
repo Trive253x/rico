@@ -1111,6 +1111,21 @@ pub struct PresenceUpdate {
     pub activities: Vec<super::member_list::Activity>,
 }
 
+/// Discord GIF search result (`/gifs/search`, `/gifs/trending-gifs`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GifResult {
+    /// GIF page: the link that is sent in the message.
+    pub url: String,
+    /// File in the requested format (`tinygif`: small GIF for the grid).
+    pub src: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1323,19 +1338,4 @@ mod tests {
         assert_eq!(r.users[0].display_name(), "Giulia");
         assert_eq!(r.user.display_name(), "tommaso");
     }
-}
-
-/// Discord GIF search result (`/gifs/search`, `/gifs/trending-gifs`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct GifResult {
-    /// GIF page: the link that is sent in the message.
-    pub url: String,
-    /// File in the requested format (`tinygif`: small GIF for the grid).
-    pub src: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub width: u32,
-    #[serde(default)]
-    pub height: u32,
 }
