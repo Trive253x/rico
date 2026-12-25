@@ -2458,6 +2458,59 @@ pub(super) fn software_renderer() -> iced::Renderer {
         .expect("software renderer")
 }
 
+/// What a click at `at` sends, in a window of 1180 × 700.
+fn click(gui: &Gui, at: (f32, f32)) -> Vec<Message> {
+    use iced::advanced::{clipboard, layout, widget::Tree, Layout, Shell};
+    use iced::{mouse, Event, Rectangle, Size};
+    let window = Rectangle::with_size(Size::new(1180.0, 700.0));
+    let renderer = software_renderer();
+    let mut view = gui.view();
+    let mut tree = Tree::new(&view);
+    let limits = layout::Limits::new(Size::ZERO, window.size());
+    let node = view.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    let mut messages = Vec::new();
+    for event in [
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+    ] {
+        view.as_widget_mut().update(
+            &mut tree,
+            &Event::Mouse(event),
+            Layout::new(&node),
+            mouse::Cursor::Available(at.into()),
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &window,
+        );
+    }
+    messages
+}
+
+#[test]
+fn from_a_panel_to_another_with_one_click() {
+    // The header's buttons, and a point of the chat below them.
+    const SEARCH: (f32, f32) = (783.0, 59.0);
+    const PINS: (f32, f32) = (867.0, 59.0);
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let _ = gui.update(Message::ToggleThreads);
+    for (at, panel) in [
+        (SEARCH, Some(Panel::Search)),
+        (PINS, Some(Panel::Pins)),
+        (PINS, None),
+    ] {
+        for m in click(&gui, at) {
+            let _ = gui.update(m);
+        }
+        assert_eq!(gui.panel_shown(), panel);
+    }
+    // Below the header a click outside still closes it, and does nothing else.
+    let _ = gui.update(Message::ToggleThreads);
+    let sent = click(&gui, (180.0, 233.0));
+    assert!(matches!(sent[..], [Message::ClosePanel]), "{sent:?}");
+}
+
 #[test]
 fn a_long_thread_name_leaves_room_for_the_buttons() {
     use iced::advanced::{layout, widget::Tree};

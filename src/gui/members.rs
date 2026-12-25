@@ -69,10 +69,6 @@ fn status_text(s: Status) -> Option<&'static str> {
     }
 }
 
-fn colour(c: u32) -> iced::Color {
-    iced::Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8)
-}
-
 /// The column for the server `guild_id`.
 pub fn view<'a>(
     store: &'a Store,
@@ -142,7 +138,7 @@ impl<'a> Ctx<'a> {
         }
         self.store
             .role_colour(self.guild_id, user_id)
-            .map_or_else(pal::text, colour)
+            .map_or_else(pal::text, role_name)
     }
 
     fn image(&self, user_id: &str) -> Option<&'a Preview> {
@@ -392,7 +388,7 @@ fn compact<'a>(ctx: &Ctx<'a>, list: &'a MemberList) -> Column<'a, Message> {
                         .role(ctx.guild_id, id)
                         .map(|r| r.color)
                         .filter(|c| *c != 0)
-                        .map(colour),
+                        .map(rgb),
                 };
                 rows = rows.push(group_header(
                     format!(

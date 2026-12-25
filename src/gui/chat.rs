@@ -1176,9 +1176,7 @@ pub(super) fn card_view<'a>(
             content = content.push(media_box(previews.get(&th.url), w, h, Some(open)));
         }
     }
-    let bar = card.color.map_or_else(pal::border, |c| {
-        iced::Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8)
-    });
+    let bar = card.color.map_or_else(pal::border, rgb);
     // The bar is the outer background showing on the left (a filling
     // child of a shrinking row would get no height).
     let inner = container(content)

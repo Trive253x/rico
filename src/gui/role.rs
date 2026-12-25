@@ -90,12 +90,7 @@ pub fn view<'a>(
         Some(r) => r.name.clone(),
         None => t("unknown-role", "ruolo-sconosciuto").to_string(),
     };
-    let colour = role
-        .map(|r| r.color)
-        .filter(|c| *c != 0)
-        .map_or_else(pal::muted, |c| {
-            iced::Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8)
-        });
+    let colour = role.map(|r| r.color).filter(|c| *c != 0);
     let image = |id: &str| {
         store
             .avatar_url(Some(&v.guild_id), id, AVATAR_PX)
@@ -107,11 +102,11 @@ pub fn view<'a>(
     };
 
     let header = row![
-        container(Space::new().width(10).height(10)).style(rounded(colour, 5.0)),
+        container(Space::new().width(10).height(10)).style(rounded(colour.map_or_else(pal::muted, rgb), 5.0)),
         text(name)
             .size(16)
             .font(BOLD)
-            .color(colour)
+            .color(colour.map_or_else(pal::muted, role_name))
             .shaping(Shaping::Advanced),
     ]
     .spacing(8)
