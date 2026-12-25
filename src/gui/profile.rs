@@ -172,10 +172,6 @@ fn bio_text(bio: &str) -> String {
     s
 }
 
-fn rgb(color: u32) -> iced::Color {
-    iced::Color::from_rgb8((color >> 16) as u8, (color >> 8) as u8, color as u8)
-}
-
 /// The profile card over a dark background; a click outside closes it.
 /// What the card shows besides the profile: the volume chosen for this
 /// person, and whether `@mention` can go in the message being written.
