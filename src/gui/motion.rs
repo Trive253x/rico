@@ -123,6 +123,10 @@ impl<T: Copy + PartialEq> Tween<T> {
         }
     }
 
+    pub(super) fn goes_to(&self, to: T) -> bool {
+        self.to == to
+    }
+
     pub(super) fn arrived_at(&self, to: T) -> bool {
         self.moving.is_none() && self.to == to
     }
@@ -149,7 +153,11 @@ enum Effect {
         snap: bool,
         /// How long it takes to go away.
         leaves: Duration,
+        /// It starts this much above the content.
+        above: f32,
     },
+    /// Comes out of the background once `ready`.
+    Appear { ready: bool },
     /// Comes to its place when it appears, from `from` above or below it.
     /// Not drawn above `top`.
     Slide { from: f32, top: f32 },
@@ -200,6 +208,7 @@ impl Moving<'_> {
                 state.leaves = leaves;
             }
             Effect::Slide { .. } => {}
+            Effect::Appear { ready } => state.place = Tween::still(position(ready)),
             Effect::Marker { rest: at } | Effect::Level { part: at } => state.place = Tween::still(at),
             Effect::Jump { count } => state.count = count,
         }
@@ -316,6 +325,12 @@ impl Widget<Message, Theme, Renderer> for Moving<'_> {
                 state.place.aim(1.0, *now, length(LENGTH), number);
                 state.place.moving.is_some()
             }
+            Effect::Appear { ready } => {
+                state
+                    .place
+                    .aim(position(ready), *now, length(super::flight::LENGTH), number);
+                state.place.moving.is_some()
+            }
             Effect::Marker { rest } => {
                 let over = cursor.is_over(layout.bounds());
                 let to = if over { rest.max(MARKER.1) } else { rest };
@@ -376,14 +391,19 @@ impl Widget<Message, Theme, Renderer> for Moving<'_> {
             );
         };
         match self.effect {
-            Effect::Fade { radius, snap, .. } => {
+            Effect::Fade {
+                radius, snap, above, ..
+            } => {
+                let mut bounds = layout.bounds();
+                bounds.y -= above;
+                bounds.height += above;
                 let colour = state
                     .now
                     .map_or(state.colour.to, |now| state.colour.value(now, mix));
                 if colour.a > 0.0 {
                     renderer.fill_quad(
                         renderer::Quad {
-                            bounds: layout.bounds(),
+                            bounds,
                             border: Border {
                                 radius,
                                 ..Border::default()
@@ -395,6 +415,15 @@ impl Widget<Message, Theme, Renderer> for Moving<'_> {
                     );
                 }
                 content(renderer);
+            }
+            Effect::Appear { ready } => {
+                content(renderer);
+                let come = state
+                    .now
+                    .map_or_else(|| position(ready), |now| state.place.value(now, number));
+                if let (true, Some(seen)) = (ready, layout.bounds().intersection(viewport)) {
+                    veil(renderer, seen, pal::bg(), 1.0 - come);
+                }
             }
             Effect::Slide { from, top } => {
                 let place = state.now.map_or(1.0, |now| state.place.value(now, number));
@@ -492,9 +521,47 @@ pub fn background<'a>(
             radius: 0.0.into(),
             snap: true,
             leaves: if highlighted { HIGHLIGHT_LEAVES } else { LENGTH },
+            above: 0.0,
         },
         key,
     })
+}
+
+/// The band behind an open folder, which starts a little above its icon.
+pub fn band<'a>(content: impl Into<Element<'a, Message>>, colour: Color, above: f32) -> Element<'a, Message> {
+    let effect = Effect::Fade {
+        rest: colour,
+        hovered: colour,
+        radius: 12.0.into(),
+        snap: true,
+        leaves: LENGTH,
+        above,
+    };
+    moving(content, effect, 0)
+}
+
+/// A picture, which comes out of the background when it is `ready`: not if it
+/// already was the first time it is shown.
+pub fn appear<'a>(content: impl Into<Element<'a, Message>>, ready: bool, key: u64) -> Element<'a, Message> {
+    moving(content, Effect::Appear { ready }, key)
+}
+
+/// Covers `bounds` with the colour behind it, `part` of the way: what is
+/// drawn there comes out of the background as the veil goes. (In a layer:
+/// the pictures of a layer are drawn over its colours.)
+pub(super) fn veil(renderer: &mut Renderer, bounds: Rectangle, colour: Color, part: f32) {
+    if part <= 0.0 {
+        return;
+    }
+    renderer.with_layer(bounds, |renderer| {
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds,
+                ..renderer::Quad::default()
+            },
+            colour.scale_alpha(part),
+        );
+    });
 }
 
 /// How big something that jumps is: larger, a little smaller, as before.
@@ -637,6 +704,7 @@ impl<'a> From<Button<'a>> for Element<'a, Message> {
                 radius: rest.border.radius,
                 snap: rest.snap,
                 leaves: LENGTH,
+                above: 0.0,
             },
             key: 0,
             content: b
@@ -807,7 +875,7 @@ impl<'a> From<Switch<'a>> for Element<'a, Message> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     const RED: Color = Color::from_rgb(1.0, 0.0, 0.0);
@@ -843,48 +911,57 @@ mod tests {
     }
 
     /// A widget alone in a small window, driven frame by frame.
-    struct Stage {
+    pub struct Stage {
         renderer: Renderer,
-        tree: Tree,
+        pub tree: Tree,
         start: Instant,
+        /// How big the widget is after the last frame.
+        pub size: Size,
     }
 
     impl Stage {
-        fn new(first: &Element<'_, Message>) -> Self {
+        pub fn new(first: &Element<'_, Message>) -> Self {
             Self {
                 renderer: crate::gui::tests::software_renderer(),
                 tree: Tree::new(first),
                 start: Instant::now(),
+                size: Size::ZERO,
             }
         }
 
         /// The frame `ms` after the start; whether another one is asked.
-        fn frame(&mut self, mut view: Element<'_, Message>, ms: u64, over: bool) -> bool {
+        pub fn frame(&mut self, mut view: Element<'_, Message>, ms: u64, over: bool) -> bool {
             let window = Rectangle::with_size(Size::new(200.0, 100.0));
             self.tree.diff(&view);
             let limits = layout::Limits::new(Size::ZERO, window.size());
-            let node = view
-                .as_widget_mut()
-                .layout(&mut self.tree, &self.renderer, &limits);
             let cursor = if over {
                 mouse::Cursor::Available(iced::Point::new(5.0, 5.0))
             } else {
                 mouse::Cursor::Unavailable
             };
             let now = self.start + Duration::from_millis(ms);
-            let mut messages = Vec::new();
-            let mut shell = Shell::new(&mut messages);
-            view.as_widget_mut().update(
-                &mut self.tree,
-                &Event::Window(window::Event::RedrawRequested(now)),
-                Layout::new(&node),
-                cursor,
-                &self.renderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut shell,
-                &window,
-            );
-            shell.redraw_request() != window::RedrawRequest::Wait
+            // As iced does: the same frame again if the layout has changed.
+            loop {
+                let node = view
+                    .as_widget_mut()
+                    .layout(&mut self.tree, &self.renderer, &limits);
+                self.size = node.size();
+                let mut messages = Vec::new();
+                let mut shell = Shell::new(&mut messages);
+                view.as_widget_mut().update(
+                    &mut self.tree,
+                    &Event::Window(window::Event::RedrawRequested(now)),
+                    Layout::new(&node),
+                    cursor,
+                    &self.renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut shell,
+                    &window,
+                );
+                if !shell.is_layout_invalid() {
+                    return shell.redraw_request() != window::RedrawRequest::Wait;
+                }
+            }
         }
 
         fn colour(&self) -> Color {
@@ -993,5 +1070,19 @@ mod tests {
         assert!(!stage.frame(progress(0.1), 0, false));
         assert!(stage.frame(progress(0.5), 10, false));
         assert!(!stage.frame(progress(0.5), 320, false));
+    }
+
+    #[test]
+    fn a_picture_appears_only_when_it_arrives() {
+        let view = |ready, key| appear("x", ready, key);
+        let mut stage = Stage::new(&view(true, 1));
+        assert!(!stage.frame(view(true, 1), 0, false), "already there");
+        assert!(!stage.frame(view(false, 2), 10, false));
+        assert!(stage.frame(view(true, 2), 20, false));
+        assert!(!stage.frame(view(true, 2), 240, false));
+        assert!(
+            !stage.frame(view(true, 3), 250, false),
+            "another one in its place"
+        );
     }
 }

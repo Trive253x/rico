@@ -6,6 +6,7 @@
 //! subscriptions: iced starts and stops them by itself when the state changes.
 
 mod anim;
+mod arrivals;
 mod call;
 mod calls;
 mod chat;
@@ -34,6 +35,7 @@ mod preferences;
 mod presence;
 mod profile;
 mod ptt;
+mod reveal;
 mod role;
 mod search;
 mod selectable;
@@ -42,6 +44,7 @@ mod stream;
 mod style;
 mod subscriptions;
 mod threads;
+mod tiles;
 mod updates;
 mod voice;
 mod watch;
@@ -894,6 +897,8 @@ pub struct Gui {
     settings: Settings,
     /// Server folders open in the column.
     open_folders: std::collections::HashSet<i64>,
+    /// When the member list was closed: it stays until it has shrunk.
+    members_closed: Option<std::time::Instant>,
     /// The folder editor, when open.
     folder_editor: Option<folders::Editor>,
     /// Our status menu, when open.
@@ -1012,6 +1017,7 @@ impl Gui {
             call_open: false,
             settings: Settings::default(),
             open_folders: std::collections::HashSet::new(),
+            members_closed: None,
             folder_editor: None,
             status_menu: None,
             message_menu: None,

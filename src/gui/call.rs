@@ -23,9 +23,10 @@ use iced::widget::{column, container, opaque, row, scrollable, space, stack, tex
 use iced::{border, Border, Element, Length};
 
 use super::icons;
-use super::motion::button;
+use super::motion::{self, button};
 use super::stream::{self as stream_ui, HoverPreview, StreamRef};
 use super::style::*;
+use super::tiles;
 use super::voice::{self as voice_ui, VoiceUi};
 use super::watch::{FrameSlot, VideoView, WatchUi, Watching};
 use super::{avatar_with, Message, Preview};
@@ -193,10 +194,7 @@ fn people_column(c: Context<'_>, people: Vec<(String, String)>) -> Element<'_, M
         space::horizontal(),
         text(people.len().to_string()).size(11).color(pal::muted()),
     ];
-    let mut list = column![].spacing(8);
-    for (user_id, name) in people {
-        list = list.push(tile(c, user_id, name, SIDE_TILE));
-    }
+    let list = tiles_of(c, people, SIDE_TILE, 8.0, pal::panel());
     container(column![header, scrollable(list).height(Length::Fill)].spacing(10))
         .padding([14, 12])
         .width(PEOPLE_WIDTH)
@@ -207,11 +205,44 @@ fn people_column(c: Context<'_>, people: Vec<(String, String)>) -> Element<'_, M
 
 /// Nobody streaming: the people as big tiles.
 fn people_grid(c: Context<'_>, people: Vec<(String, String)>) -> Element<'_, Message> {
-    let mut grid = row![].spacing(12);
-    for (user_id, name) in people {
-        grid = grid.push(tile(c, user_id, name, BIG_TILE));
-    }
-    grid.wrap().vertical_spacing(12).into()
+    tiles_of(c, people, BIG_TILE, 12.0, pal::bg())
+}
+
+/// A tile for each person, which moves when someone comes in or leaves.
+fn tiles_of(
+    c: Context<'_>,
+    people: Vec<(String, String)>,
+    size: (f32, f32),
+    gap: f32,
+    behind: iced::Color,
+) -> Element<'_, Message> {
+    let people = people
+        .into_iter()
+        .map(|(user_id, name)| tiles::Tile {
+            key: motion::key(&user_id),
+            face: tiles::Face {
+                image: match picture(c, &user_id) {
+                    Some(Preview::Ready(handle)) => Some(handle.clone()),
+                    _ => None,
+                },
+                colour: user_color(&user_id),
+                size: face_size(size),
+            },
+            content: tile(c, user_id, name, size),
+        })
+        .collect();
+    tiles::tiles(people, motion::key(&c.voice.channel_id), gap, behind)
+}
+
+/// Someone's picture, and how big it is in their tile.
+fn picture<'a>(c: Context<'a>, user_id: &str) -> Option<&'a Preview> {
+    c.store
+        .avatar_url(Some(&c.voice.guild_id), user_id, super::AVATAR_PX)
+        .and_then(|a| c.images.get(&a))
+}
+
+fn face_size(tile: (f32, f32)) -> f32 {
+    (tile.1 * 0.4).round()
 }
 
 /// One person: their webcam (or picture), name, muted marks, LIVE (a click
@@ -226,11 +257,8 @@ fn tile<'a>(c: Context<'a>, user_id: String, name: String, size: (f32, f32)) -> 
     let back: Element<'a, Message> = if let Some(slot) = camera {
         VideoView::new(slot).cover().into()
     } else {
-        let image = c
-            .store
-            .avatar_url(Some(&v.guild_id), &user_id, super::AVATAR_PX)
-            .and_then(|a| c.images.get(&a));
-        container(avatar_with(&name, &user_id, (size.1 * 0.4).round(), image))
+        let image = picture(c, &user_id);
+        container(avatar_with(&name, &user_id, face_size(size), image))
             .center(Length::Fill)
             .style(fill(pal::soft()))
             .into()
@@ -272,7 +300,7 @@ fn tile<'a>(c: Context<'a>, user_id: String, name: String, size: (f32, f32)) -> 
         border: Border {
             color: ring,
             width: if speaking { 3.0 } else { 1.0 },
-            radius: border::radius(8.0),
+            radius: border::radius(tiles::RADIUS),
         },
         ..Default::default()
     });

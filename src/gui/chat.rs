@@ -193,16 +193,19 @@ impl Gui {
         let header = self.channel_header(&channel_id);
 
         let body: Element<'_, Message> = match self.store.messages.get(&channel_id) {
-            Some(list) if !list.is_empty() => scrollable(self.message_list(list))
-                .id(messages_id())
-                // `direction` replaces the whole scrollbar, anchoring included:
-                // it must be set before `anchor_bottom`.
-                .direction(thin())
-                .anchor_bottom()
-                .on_scroll(Message::Scrolled)
-                .style(thin_scrollbar)
-                .height(Length::Fill)
-                .into(),
+            Some(list) if !list.is_empty() => scrollable(arrivals::arrivals(
+                self.message_list(list),
+                shown(&channel_id, list),
+            ))
+            .id(messages_id())
+            // `direction` replaces the whole scrollbar, anchoring included:
+            // it must be set before `anchor_bottom`.
+            .direction(thin())
+            .anchor_bottom()
+            .on_scroll(Message::Scrolled)
+            .style(thin_scrollbar)
+            .height(Length::Fill)
+            .into(),
             _ => {
                 let msg = if self.store.loading.contains(&channel_id) {
                     t("Loading messages…", "Caricamento dei messaggi…")
@@ -1296,47 +1299,66 @@ pub(super) fn custom_emoji<'a>(
     }
 }
 
+/// The messages of `channel` on screen, to tell a new one.
+fn shown(channel: &str, list: &[DMessage]) -> arrivals::Shown {
+    let id = |m: Option<&DMessage>| motion::key(m.map(|m| m.id.as_str()));
+    arrivals::Shown {
+        channel: motion::key(channel),
+        first: id(list.first()),
+        last: id(list.last()),
+    }
+}
+
 /// Image box: animated, static or loading, always the same size (so the
-/// chat does not jump when the image arrives).
+/// chat does not jump when the image arrives); the image fades in.
 pub(super) fn media_box<'a>(
     state: Option<&'a Preview>,
     w: f32,
     h: f32,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    let picture: Element<'a, Message> = match state {
-        Some(Preview::Ready(handle)) => img::Image::new(handle.clone())
-            .width(w)
-            .height(h)
-            .content_fit(ContentFit::Contain)
-            .into(),
-        Some(Preview::Animated(animation)) => animated(animation).width(w).height(h).into(),
-        _ => {
-            return container(
-                text(t("Loading preview…", "Caricamento anteprima…"))
-                    .size(12)
-                    .color(pal::muted()),
-            )
-            .width(w)
-            .height(h)
-            .align_x(Horizontal::Center)
-            .align_y(Vertical::Center)
-            .style(outlined)
-            .into()
-        }
+    let picture: Option<Element<'a, Message>> = match state {
+        Some(Preview::Ready(handle)) => Some(
+            img::Image::new(handle.clone())
+                .width(w)
+                .height(h)
+                .content_fit(ContentFit::Contain)
+                .into(),
+        ),
+        Some(Preview::Animated(animation)) => Some(animated(animation).width(w).height(h).into()),
+        _ => None,
+    };
+    let attachment = match &on_press {
+        Some(Message::OpenViewer(a)) => Some(a),
+        _ => None,
+    };
+    let key = motion::key(attachment.map(|a| (&a.id, &a.url)));
+    let Some(picture) = picture else {
+        let loading = container(
+            text(t("Loading preview…", "Caricamento anteprima…"))
+                .size(12)
+                .color(pal::muted()),
+        )
+        .width(w)
+        .height(h)
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center)
+        .style(outlined);
+        return motion::appear(loading, false, key);
     };
     // The full-screen view starts from here.
-    let picture = match &on_press {
-        Some(Message::OpenViewer(a)) => container(picture).id(flight::place(a)).into(),
-        _ => picture,
+    let picture = match attachment {
+        Some(a) => container(picture).id(flight::place(a)).into(),
+        None => picture,
     };
-    match on_press {
+    let picture = match on_press {
         Some(message) => mouse_area(picture)
             .on_press(message)
             .interaction(mouse::Interaction::Pointer)
             .into(),
         None => picture,
-    }
+    };
+    motion::appear(picture, true, key)
 }
 
 /// Preview of an attached image, with the file name and size below.

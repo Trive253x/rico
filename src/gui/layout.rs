@@ -28,33 +28,44 @@ impl Gui {
         .into()
     }
 
-    /// The member list on the right, in a server channel when it is shown.
-    pub(super) fn member_column(&self) -> Option<Element<'_, Message>> {
-        if !self.settings.member_list {
-            return None;
-        }
-        let channel = self.store.current.as_ref()?;
-        let guild = self.store.channel_guild.get(channel)?;
+    /// The member list on the right, in a server channel: opened and closed
+    /// with its button it grows and shrinks, and the chat with it.
+    pub(super) fn member_column(&self) -> Element<'_, Message> {
+        let guild = self
+            .store
+            .current
+            .as_ref()
+            .and_then(|channel| self.store.channel_guild.get(channel));
+        let open = self.settings.member_list && guild.is_some();
+        // Built only while there is something to see.
+        let shrinking = self
+            .members_closed
+            .is_some_and(|at| at.elapsed() < 2 * flight::LENGTH);
+        let content = guild
+            .filter(|_| open || shrinking)
+            .map_or_else(|| Space::new().into(), |guild| self.members(guild));
+        reveal::reveal(content, open, reveal::Grows::Sideways, guild.is_some().into())
+    }
+
+    fn members<'a>(&'a self, guild: &'a str) -> Element<'a, Message> {
         let pages = self.member_list_sub.as_ref().map_or(1, |(_, _, p)| *p);
-        Some(
-            row![
-                vline(pal::border()),
-                members::view(
-                    &self.store,
-                    guild,
-                    &self.small_images,
-                    pages,
-                    members::Look {
-                        style: self.settings.member_style,
-                        filter: &self.member_filter,
-                        offline_open: self.offline_open,
-                        channel_id: self.store.current.as_deref(),
-                        muted_for_us: &self.settings.audio.muted_users,
-                    },
-                )
-            ]
-            .into(),
-        )
+        row![
+            vline(pal::border()),
+            members::view(
+                &self.store,
+                guild,
+                &self.small_images,
+                pages,
+                members::Look {
+                    style: self.settings.member_style,
+                    filter: &self.member_filter,
+                    offline_open: self.offline_open,
+                    channel_id: self.store.current.as_deref(),
+                    muted_for_us: &self.settings.audio.muted_users,
+                },
+            )
+        ]
+        .into()
     }
 
     pub(super) fn top_bar(&self) -> Element<'_, Message> {
@@ -356,9 +367,6 @@ impl Gui {
                             let mut member = row![avatar_with(&name, &user_id, 18.0, image), label]
                                 .spacing(6)
                                 .align_y(Vertical::Center);
-                            if speaking {
-                                member = member.push(dot(pal::green(), 6.0));
-                            }
                             let flags = self.store.voice_status.get(&user_id).copied().unwrap_or_default();
                             let local = self.settings.audio.muted_users.contains(&user_id);
                             if let Some(m) = voice::marks(flags, local, 13.0) {
