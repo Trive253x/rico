@@ -116,13 +116,9 @@ mod imp {
     }
 
     pub fn names(direction: Direction) -> Vec<String> {
-        let host = cpal::default_host();
-        let devices = match direction {
-            Direction::Input => host.input_devices(),
-            Direction::Output => host.output_devices(),
-        };
-        let mut names: Vec<String> = match devices {
+        let mut names: Vec<String> = match devices(&cpal::default_host(), direction) {
             Ok(list) => list
+                .iter()
                 .filter_map(|d| d.description().ok().map(|d| d.name().to_string()))
                 .collect(),
             Err(e) => {
@@ -135,13 +131,20 @@ mod imp {
         names
     }
 
-    /// The device called `name`, if there is one.
-    fn find(host: &cpal::Host, direction: Direction, name: &str) -> Option<cpal::Device> {
-        let mut devices = match direction {
-            Direction::Input => host.input_devices().ok()?,
-            Direction::Output => host.output_devices().ok()?,
-        };
-        devices.find(|d| d.description().is_ok_and(|desc| desc.name() == name))
+    fn devices(host: &cpal::Host, direction: Direction) -> Result<Vec<cpal::Device>, cpal::Error> {
+        Ok(match direction {
+            Direction::Input => host.input_devices()?.collect(),
+            Direction::Output => host.output_devices()?.collect(),
+        })
+    }
+
+    /// The first device of the list that `wanted` accepts.
+    fn find(
+        host: &cpal::Host,
+        direction: Direction,
+        wanted: impl Fn(&cpal::Device) -> bool,
+    ) -> Option<cpal::Device> {
+        devices(host, direction).ok()?.into_iter().find(wanted)
     }
 
     pub fn start(
@@ -183,30 +186,38 @@ mod imp {
 
     fn open(direction: Direction, name: Option<&str>) -> Result<(cpal::Stream, SampleQueue, DeviceFormat)> {
         let host = cpal::default_host();
-        let chosen = name.and_then(|n| {
-            let found = find(&host, direction, n);
-            if found.is_none() {
-                tracing::warn!("audio: chosen device not found, using the default one");
+        if let Some(name) = name {
+            let called = |d: &cpal::Device| d.description().is_ok_and(|desc| desc.name() == name);
+            if let Some(device) = find(&host, direction, called) {
+                return open_device(direction, &device);
             }
-            found
-        });
-        let (device, supported) = match direction {
-            Direction::Input => {
-                let d = match chosen {
-                    Some(d) => d,
-                    None => host.default_input_device().context("no microphone found")?,
-                };
-                let c = d.default_input_config()?;
-                (d, c)
-            }
-            Direction::Output => {
-                let d = match chosen {
-                    Some(d) => d,
-                    None => host.default_output_device().context("no speakers found")?,
-                };
-                let c = d.default_output_config()?;
-                (d, c)
-            }
+            tracing::warn!("audio: chosen device not found, using the default one");
+        }
+        let device = match direction {
+            Direction::Input => host.default_input_device().context("no microphone found")?,
+            Direction::Output => host.default_output_device().context("no speakers found")?,
+        };
+        // cpal's default device is a virtual one, which follows the system's
+        // choice. On Windows it can stop opening until the program ends
+        // ("Cannot change thread mode after it is set", RustAudio/cpal#1402):
+        // the real device behind it still works.
+        open_device(direction, &device).or_else(|e| {
+            let same = |d: &cpal::Device| matches!((d.id(), device.id()), (Ok(a), Ok(b)) if a == b);
+            let Some(real) = find(&host, direction, same) else {
+                return Err(e);
+            };
+            tracing::warn!("audio: the default device did not open, trying the real one: {e:#}");
+            open_device(direction, &real)
+        })
+    }
+
+    fn open_device(
+        direction: Direction,
+        device: &cpal::Device,
+    ) -> Result<(cpal::Stream, SampleQueue, DeviceFormat)> {
+        let supported = match direction {
+            Direction::Input => device.default_input_config()?,
+            Direction::Output => device.default_output_config()?,
         };
         let config = supported.config();
         let format = DeviceFormat {
