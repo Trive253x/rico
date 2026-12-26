@@ -3,6 +3,8 @@
 //! ```text
 //! rico-sign keygen                  everyday key, saved in the system keychain
 //! rico-sign keygen --spare FILE     spare key, written to FILE (keep it offline)
+//! rico-sign backup FILE             copy of the everyday key, written to FILE (keep it offline)
+//! rico-sign restore FILE            the everyday key back in the keychain (new PC)
 //! rico-sign public                  the everyday public key (for update::PUBLIC_KEYS)
 //! rico-sign manifest INSTALLER --version V [--channel stable|candidate]
 //!           [--notes URL] [--insecure-below V] --out FILE
@@ -13,7 +15,7 @@
 //!
 //! The private key never goes in a file of the repository, in the output or
 //! in the log: the everyday one stays in the system keychain, the spare one
-//! in the file the owner chose (to move offline). See docs/update-design.md.
+//! and the backup in the files the owner chose (to move offline). See docs/update-design.md.
 
 use std::path::{Path, PathBuf};
 
@@ -43,6 +45,18 @@ fn run(args: Vec<String>) -> Result<()> {
     let rest: Vec<String> = it.collect();
     match cmd.as_str() {
         "keygen" => keygen(option(&rest, "--spare").map(PathBuf::from)),
+        "backup" => {
+            let key = everyday_key()?;
+            write_key(Path::new(rest.first().context("which file?")?), &key)?;
+            print_public(&key);
+            Ok(())
+        }
+        "restore" => {
+            let key = key_file(Path::new(rest.first().context("which file?")?))?;
+            save_everyday(&key)?;
+            print_public(&key);
+            Ok(())
+        }
         "public" => {
             let key = everyday_key()?;
             print_public(&key);
@@ -52,7 +66,7 @@ fn run(args: Vec<String>) -> Result<()> {
         "sign" => {
             let path = rest.first().context("which manifest?")?;
             let key = match option(&rest, "--spare") {
-                Some(file) => spare_key(Path::new(&file))?,
+                Some(file) => key_file(Path::new(&file))?,
                 None => everyday_key()?,
             };
             sign(Path::new(path), &key)
@@ -70,7 +84,9 @@ fn run(args: Vec<String>) -> Result<()> {
             verify(Path::new(path))
         }
         _ => {
-            eprintln!("usage: rico-sign keygen [--spare FILE] | public | manifest | sign | verify | status");
+            eprintln!(
+                "usage: rico-sign keygen [--spare FILE] | backup FILE | restore FILE | public | manifest | sign | verify | status"
+            );
             std::process::exit(2);
         }
     }
@@ -95,23 +111,40 @@ fn new_key() -> SigningKey {
 fn keygen(spare: Option<PathBuf>) -> Result<()> {
     let key = new_key();
     if let Some(path) = spare {
-        if path.exists() {
-            bail!("{} already exists: not overwritten", path.display());
-        }
-        std::fs::write(&path, b64().encode(key.to_bytes()))?;
-        eprintln!(
-            "Spare key written to {}: move it offline (a USB stick in a drawer).",
-            path.display()
-        );
+        write_key(&path, &key)?;
     } else {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_USER)?;
-        if entry.get_password().is_ok() {
-            bail!("an everyday key already exists in the keychain: not replaced");
-        }
-        entry.set_password(&b64().encode(key.to_bytes()))?;
-        eprintln!("Everyday key saved in the system keychain.");
+        save_everyday(&key)?;
     }
     print_public(&key);
+    Ok(())
+}
+
+/// The key in a new file, never over an existing one.
+fn write_key(path: &Path, key: &SigningKey) -> Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create_new(path).with_context(|| {
+        format!(
+            "{}: not written (an existing file is never replaced)",
+            path.display()
+        )
+    })?;
+    file.write_all(b64().encode(key.to_bytes()).as_bytes())?;
+    file.sync_all()?;
+    eprintln!(
+        "Key written to {}: move it offline (a USB stick in a drawer).",
+        path.display()
+    );
+    Ok(())
+}
+
+/// The everyday key in the system keychain, never over another one.
+fn save_everyday(key: &SigningKey) -> Result<()> {
+    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_USER)?;
+    if entry.get_password().is_ok() {
+        bail!("an everyday key already exists in the keychain: not replaced");
+    }
+    entry.set_password(&b64().encode(key.to_bytes()))?;
+    eprintln!("Everyday key saved in the system keychain.");
     Ok(())
 }
 
@@ -124,14 +157,16 @@ fn decode_key(text: &str) -> Result<SigningKey> {
 fn everyday_key() -> Result<SigningKey> {
     let entry = keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_USER)?;
     decode_key(
-        &entry
-            .get_password()
-            .context("no everyday key: run `rico-sign keygen`")?,
+        &entry.get_password().context(
+            "no everyday key: run `rico-sign restore FILE` (from its backup) or `rico-sign keygen`",
+        )?,
     )
 }
 
-fn spare_key(path: &Path) -> Result<SigningKey> {
-    decode_key(&std::fs::read_to_string(path)?)
+/// The spare key or a backup, from its file.
+fn key_file(path: &Path) -> Result<SigningKey> {
+    let text = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
+    decode_key(&text)
 }
 
 /// The public key, as base64 and as the line for `update::PUBLIC_KEYS`.
@@ -204,4 +239,22 @@ fn verify(path: &Path) -> Result<()> {
         v.manifest.version, v.manifest.channel
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_file_comes_back_the_same_and_is_never_replaced() {
+        let path = std::env::temp_dir().join(format!("rico-sign-test-{}.key", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let key = new_key();
+        write_key(&path, &key).unwrap();
+        assert!(write_key(&path, &new_key()).is_err());
+        assert_eq!(key_file(&path).unwrap().to_bytes(), key.to_bytes());
+        std::fs::write(&path, "not a key").unwrap();
+        assert!(key_file(&path).is_err());
+        std::fs::remove_file(&path).unwrap();
+    }
 }

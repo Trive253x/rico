@@ -32,6 +32,9 @@ brackets are pull requests.
 - Fixed: on Windows, during a long call with the screen shared, the
   microphone or the speakers could stop opening ("Cannot change thread mode
   after it is set") until Rico was restarted.
+- Updates: a new everyday signing key, in place of the one lost with the old
+  development PC. This release is signed with the spare key, which Rico
+  already knows, so it installs like any other update.
 
 ## 0.22.0 — 2026-12-25
 

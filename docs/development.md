@@ -142,6 +142,8 @@ only on the owner's PC (see `docs/update-design.md`):
 ```
 rico-sign keygen                 # everyday key, into the system keychain (never overwritten)
 rico-sign keygen --spare FILE    # spare key, into FILE: keep it offline
+rico-sign backup FILE            # copy of the everyday key, into FILE: keep it offline
+rico-sign restore FILE           # the everyday key back into the keychain (new PC)
 rico-sign public                 # the line for update::PUBLIC_KEYS
 rico-sign manifest target\release\rico-setup-<v>.exe --version <v> --notes <release URL> --out rico-update.json
 rico-sign sign rico-update.json  # writes rico-update.json.sig
@@ -157,6 +159,16 @@ unsigned and the report says "manifest NOT RUN". Candidates are built with
 `RICO_PRERELEASE=rc.N` and the installer gets the full version
 (`rico-setup-0.18.0-rc.1.exe`), so a candidate knows it is older than its
 final release.
+
+The everyday key exists only in the keychain: after `keygen`, make a
+`backup` on a USB stick. Without one it is lost with the PC, as happened on
+2026-12-25. Then `keygen` makes a new one, its line goes in
+`update::PUBLIC_KEYS`, and releases are signed with the spare key
+(`ci-local.ps1 -Publish … -SpareKey FILE`), the only one the installed Ricos
+know. The script refuses to publish without it until a final release has the
+new key. A Rico older than that release never accepts the new key: keep
+`-SpareKey` for the following releases too, as long as someone may still
+have one.
 
 ### On Linux (cloud sessions, Linux PCs)
 
