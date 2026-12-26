@@ -73,7 +73,7 @@ pub(super) struct VideoIn {
     /// Retransmission SSRC → video SSRC (RFC 4588).
     pub rtx: HashMap<u32, u32>,
     /// Packets asked again: (video SSRC, sequence) → (when, how many times).
-    pub nacked: HashMap<(u32, u16), (Instant, u8)>,
+    nacked: HashMap<(u32, u16), (Instant, u8)>,
     pub last_pli: Option<Instant>,
     /// Diagnostics for the log, a minute at a time.
     pub watch: StallWatch,
@@ -171,6 +171,41 @@ impl VideoIn {
         source.decoder.as_ref()
     }
 
+    /// A packet is missing somewhere: worth calling [`Self::ask_again`].
+    pub fn has_gaps(&self) -> bool {
+        self.wanted && self.sources.values().any(|s| s.depack.has_gap())
+    }
+
+    /// The missing packets to ask again now, for each video SSRC. How long
+    /// they are waited for, and how often asked, follows the ping.
+    pub fn ask_again(&mut self, now: Instant, ping_ms: Option<u32>) -> Vec<(u32, Vec<u16>)> {
+        self.nacked
+            .retain(|_, (at, _)| now.duration_since(*at) < NACK_FORGET);
+        if !self.wanted {
+            return Vec::new();
+        }
+        let ping = ping_ms.map_or(DEFAULT_PING, |ms| Duration::from_millis(ms.into()));
+        let again_after = ping + NACK_MARGIN;
+        let patience = (again_after * 2).clamp(MIN_PATIENCE, MAX_PATIENCE);
+        let mut out = Vec::new();
+        for (&ssrc, source) in &mut self.sources {
+            source.depack.set_patience(patience);
+            let mut ask = Vec::new();
+            for seq in source.depack.missing(NACK_MAX) {
+                let entry = self.nacked.entry((ssrc, seq)).or_insert((now, 0));
+                let due = entry.1 == 0 || now.duration_since(entry.0) >= again_after;
+                if due && entry.1 < NACK_TRIES {
+                    *entry = (now, entry.1 + 1);
+                    ask.push(seq);
+                }
+            }
+            if !ask.is_empty() {
+                out.push((ssrc, ask));
+            }
+        }
+        out
+    }
+
     /// Sources whose decoder waits for (or would like) a keyframe.
     pub fn keyframe_wanted(&self) -> Vec<u32> {
         self.sources
@@ -188,6 +223,22 @@ impl VideoIn {
         t
     }
 }
+
+/// Most packets in one NACK round.
+pub(super) const NACK_MAX: usize = 64;
+/// A missing packet is asked again (NACK) at most this many times.
+const NACK_TRIES: u8 = 3;
+/// Added to the ping for the time the answer takes: the server's own work,
+/// packets a little late.
+const NACK_MARGIN: Duration = Duration::from_millis(40);
+const NACK_FORGET: Duration = Duration::from_secs(2);
+/// Before the first heartbeat answer.
+const DEFAULT_PING: Duration = Duration::from_millis(60);
+/// A missing packet is waited for the time of two requests, within these: the
+/// video stands still meanwhile, but giving up costs about a second (until
+/// the next keyframe).
+const MIN_PATIENCE: Duration = Duration::from_millis(133);
+const MAX_PATIENCE: Duration = Duration::from_millis(400);
 
 /// A pause in the video packets at least this long counts as a stall.
 const VIDEO_STALL: Duration = Duration::from_millis(500);
@@ -214,6 +265,7 @@ pub(super) struct StallWatch {
     pictures_at_minute: u64,
     dropped_at_minute: u64,
     nacked_at_minute: u64,
+    retransmitted_at_minute: u64,
 }
 
 impl StallWatch {
@@ -242,11 +294,11 @@ impl StallWatch {
 
     /// Once a minute while video is received: the log line (also for a minute with
     /// no video at all: the stream stopped), then a new minute.
-    pub(super) fn minute(&mut self, pictures: u64, dropped: u64, nacked: u64) {
+    pub(super) fn minute(&mut self, pictures: u64, dropped: u64, nacked: u64, retransmitted: u64) {
         info!(
             "video in, last minute: {} packets, {} pauses over {} ms (longest {} ms), \
              {} s without packets, {} s with packets but no new picture; {} pictures, {} dropped, \
-             {} losses, {} packets asked again, {} keyframe requests",
+             {} losses, {} packets asked again, {} came, {} keyframe requests",
             self.packets,
             self.stalls,
             VIDEO_STALL.as_millis(),
@@ -257,6 +309,7 @@ impl StallWatch {
             dropped.saturating_sub(self.dropped_at_minute),
             self.losses,
             nacked.saturating_sub(self.nacked_at_minute),
+            retransmitted.saturating_sub(self.retransmitted_at_minute),
             self.keyframe_requests,
         );
         *self = Self {
@@ -265,6 +318,7 @@ impl StallWatch {
             pictures_at_minute: pictures,
             dropped_at_minute: dropped,
             nacked_at_minute: nacked,
+            retransmitted_at_minute: retransmitted,
             ..Self::default()
         };
     }
@@ -287,7 +341,7 @@ mod tests {
         assert_eq!((w.silent_seconds, w.stuck_seconds), (1, 1));
         assert_eq!(w.stalls, 1);
         assert_eq!(w.longest, Duration::from_secs(2));
-        w.minute(1, 0, 0);
+        w.minute(1, 0, 0, 0);
         assert_eq!((w.packets, w.stalls, w.silent_seconds), (0, 0, 0));
         // A minute with no video at all is counted too (and logged).
         for _ in 0..60 {
@@ -309,6 +363,77 @@ mod tests {
             Some(sink)
         });
         (sinks, asked)
+    }
+
+    /// A 30 or 60 fps stream, one packet a frame, one of them lost: asked
+    /// again as soon as the next one comes, the answer after `ping`.
+    fn recovers(fps: u32, ping_ms: u32) -> bool {
+        const LOST: u16 = 10;
+        let (sinks, _) = counting_sinks();
+        let mut v = VideoIn::new(sinks, true);
+        v.set_user_sources("1", &[7]);
+        let start = Instant::now();
+        let at = |frame: u32| Duration::from_millis(u64::from(frame * 1000 / fps));
+        let slice = [0x61, 1, 2, 3];
+        // As in the call: once at the start, then with every packet.
+        v.ask_again(start, Some(ping_ms));
+        let mut answer: Option<Duration> = None;
+        for frame in 0..100u32 {
+            if answer.is_some_and(|t| t <= at(frame)) {
+                answer = None;
+                let ts = u32::from(LOST) * 90_000 / fps;
+                let out = v.sources.get_mut(&7).unwrap().depack.push(LOST, ts, true, &slice);
+                assert!(!out.lost && !v.has_gaps());
+            }
+            if frame == u32::from(LOST) {
+                continue;
+            }
+            let depack = &mut v.sources.get_mut(&7).unwrap().depack;
+            if depack.push(frame as u16, frame * 90_000 / fps, true, &slice).lost {
+                return false;
+            }
+            if v.has_gaps() {
+                for (ssrc, seqs) in v.ask_again(start + at(frame), Some(ping_ms)) {
+                    assert_eq!((ssrc, seqs), (7, vec![LOST]));
+                    answer.get_or_insert_with(|| at(frame) + Duration::from_millis(ping_ms.into()));
+                }
+            }
+        }
+        true
+    }
+
+    #[test]
+    fn a_lost_packet_comes_back_in_time() {
+        for fps in [30, 60] {
+            for ping in [20, 56, 100, 200] {
+                assert!(recovers(fps, ping), "{fps} fps, ping {ping} ms");
+            }
+        }
+        // So far away that waiting would stop the video for too long.
+        assert!(!recovers(30, 900));
+    }
+
+    #[test]
+    fn a_missing_packet_is_asked_a_few_times_by_the_ping() {
+        let (sinks, _) = counting_sinks();
+        let mut v = VideoIn::new(sinks, true);
+        v.set_user_sources("1", &[7]);
+        let depack = &mut v.sources.get_mut(&7).unwrap().depack;
+        depack.push(0, 0, true, &[0x61, 1]);
+        depack.push(2, 3_000, true, &[0x61, 1]);
+        let start = Instant::now();
+        let asked = |v: &mut VideoIn, ms| {
+            !v.ask_again(start + Duration::from_millis(ms), Some(60))
+                .is_empty()
+        };
+        assert!(asked(&mut v, 0));
+        assert!(!asked(&mut v, 50));
+        assert!(asked(&mut v, 100));
+        assert!(asked(&mut v, 200));
+        assert!(!asked(&mut v, 300), "only {NACK_TRIES} times");
+        // Nothing is asked for a video nobody looks at.
+        v.set_wanted(false);
+        assert!(!v.has_gaps() && !asked(&mut v, 3_000));
     }
 
     #[test]

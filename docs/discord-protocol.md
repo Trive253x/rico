@@ -369,9 +369,10 @@ microphone off), then (`gui/watch.rs`):
 - After transport decryption each frame (Annex B, 4-byte start codes) is
   decrypted with DAVE as `VIDEO` media.
 - Lost packets: RTCP NACK (`0x81`, type 205, PID + BLP) at most 3 times per
-  packet, every 100 ms; retransmissions come on the RTX SSRC (RFC 4588: the
-  original sequence number, then the original payload). A frame still
-  missing after 4 later complete frames is given up.
+  packet: as soon as the next packet shows the hole, then every ping + 40 ms;
+  retransmissions come on the RTX SSRC (RFC 4588: the original sequence
+  number, then the original payload). A frame still incomplete after the time
+  of two requests (133 to 400 ms, by the video's clock) is given up.
 - Broken picture: RTCP PLI (`0x81`, type 206) at most every 2 s, until a
   keyframe (IDR, NAL 5, with SPS/PPS 7/8) arrives.
 - RTCP is encrypted like RTP in the rtpsize modes: the first 8 bytes in clear

@@ -71,7 +71,7 @@ use crate::video::h264;
 use crypto::{Cipher, Mode};
 use dave::{Dave, Reply};
 use rtp::RtpHeader;
-use video_in::VideoIn;
+use video_in::{VideoIn, NACK_MAX};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -107,11 +107,9 @@ const MAX_FED: usize = 2 * crate::audio::SAMPLE_RATE as usize;
 /// Keyframe requests (RTCP PLI) at most this often: each one makes the
 /// streamer send a big frame to everyone watching.
 const PLI_EVERY: Duration = Duration::from_secs(2);
-/// A missing packet is asked again (NACK) at most this many times, this far apart.
-const NACK_TRIES: u8 = 3;
-const NACK_AGAIN_AFTER: Duration = Duration::from_millis(100);
-/// Most packets in one NACK round.
-const NACK_MAX: usize = 64;
+/// Receive buffer of the UDP socket: a keyframe comes as a burst of packets,
+/// and Windows' 64 KB hold only about 55 of them (the rest is lost silently).
+const UDP_RECEIVE_BUFFER: usize = 1024 * 1024;
 /// Our video packets kept for retransmission (about a second at 720p).
 const SENT_HISTORY: usize = 1024;
 /// Packets sent in a row before a short pause, so a keyframe does not
@@ -306,12 +304,24 @@ pub struct VoiceStats {
     /// Our stream: frames sent, packets sent again on request, keyframes
     /// asked for by viewers.
     pub video_sent: u64,
+    /// Our frames dropped before sending: the connection was behind.
+    pub video_unsent: u64,
     pub video_resent: u64,
     pub keyframe_requests: u64,
     /// What the jitter buffer did with received audio.
     pub audio: JitterStats,
     /// Times the speakers found their queue short in the middle of sound.
     pub speaker_gaps: u64,
+}
+
+impl VoiceStats {
+    /// What became of our video, for the log. Numbers only.
+    pub fn video_out(&self) -> String {
+        format!(
+            "{} frames sent, {} dropped before sending, {} packets sent again, {} keyframes asked by viewers",
+            self.video_sent, self.video_unsent, self.video_resent, self.keyframe_requests
+        )
+    }
 }
 
 /// End-to-end encryption state of the call.
@@ -966,26 +976,7 @@ impl Link {
         let (Some(cipher), Some(udp)) = (&self.cipher, &self.udp) else {
             return;
         };
-        let now = Instant::now();
-        video
-            .nacked
-            .retain(|_, (at, _)| now.duration_since(*at) < Duration::from_secs(2));
-        if !video.wanted() {
-            return;
-        }
-        for (&ssrc, source) in &video.sources {
-            let mut ask = Vec::new();
-            for seq in source.depack.missing(NACK_MAX) {
-                let entry = video.nacked.entry((ssrc, seq)).or_insert((now, 0));
-                let due = entry.1 == 0 || now.duration_since(entry.0) >= NACK_AGAIN_AFTER;
-                if due && entry.1 < NACK_TRIES {
-                    *entry = (now, entry.1 + 1);
-                    ask.push(seq);
-                }
-            }
-            if ask.is_empty() {
-                continue;
-            }
+        for (ssrc, ask) in video.ask_again(Instant::now(), self.stats.ping_ms) {
             let (clear, body) = rtp::nack(self.ssrc, ssrc, &ask);
             if let Ok(packet) = cipher.encrypt_rtcp(&clear, &body, self.nonce) {
                 let _ = udp.send(&packet).await;
@@ -1944,6 +1935,10 @@ async fn session<E: From<VoiceEvent>>(
                 let n = r.context("UDP receive")?;
                 link.on_udp(&buf[..n], media);
                 link.resend_lost().await?;
+                // At once, not at the next tick: the frames wait for it.
+                if link.video.as_ref().is_some_and(VideoIn::has_gaps) {
+                    link.request_missing().await;
+                }
             }
             () = outbox_ready(outbox.as_deref()) => link.send_video().await?,
             cmd = cmds.recv() => match cmd {
@@ -2012,6 +2007,10 @@ async fn session<E: From<VoiceEvent>>(
                 }
                 link.sender_reports().await;
                 if let Some(out) = &link.video_out {
+                    link.stats.video_unsent = out.outbox.dropped.load(std::sync::atomic::Ordering::Relaxed);
+                    if seconds.is_multiple_of(60) && link.stats.video_sent > 0 {
+                        info!("video out, so far: {}", link.stats.video_out());
+                    }
                     if seconds.is_multiple_of(5) && link.stats.video_sent > 0 {
                         let (copy, convert, encode) = out.outbox.timings_ms();
                         debug!(
@@ -2047,7 +2046,10 @@ async fn session<E: From<VoiceEvent>>(
                     if video.wanted() {
                         video.watch.second(totals.decoded);
                         if seconds.is_multiple_of(60) {
-                            video.watch.minute(totals.decoded, totals.dropped, link.stats.video_nacked);
+                            let s = &link.stats;
+                            video
+                                .watch
+                                .minute(totals.decoded, totals.dropped, s.video_nacked, s.video_retransmitted);
                         }
                         if seconds.is_multiple_of(5) && !video.sources.is_empty() {
                             let s = &link.stats;
@@ -2263,6 +2265,10 @@ async fn close(sink: &mut WsSink) {
 /// UDP socket towards the voice server and our public address as seen by it.
 async fn discover(ready: &Ready) -> Result<(UdpSocket, String, u16)> {
     let udp = UdpSocket::bind("0.0.0.0:0").await?;
+    // The system may give less (or refuse): the call works anyway.
+    if let Err(e) = socket2::SockRef::from(&udp).set_recv_buffer_size(UDP_RECEIVE_BUFFER) {
+        warn!("voice: receive buffer left as it is: {e}");
+    }
     udp.connect((ready.ip.as_str(), ready.port)).await?;
     udp.send(&rtp::discovery_request(ready.ssrc)).await?;
     let mut buf = [0u8; 128];

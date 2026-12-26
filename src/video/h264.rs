@@ -17,14 +17,17 @@
 //! probe the bandwidth) only keep the sequence going.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// Largest frame accepted (a 4K keyframe is a few hundred KB).
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 /// Most packets waiting for their frame (several frames' worth).
 const MAX_PENDING: usize = 2048;
-/// Complete frames after a gap before the gap is declared lost: time for a
-/// retransmission (asked with a NACK) to arrive, about 130 ms at 30 fps.
-const LOSS_AFTER_FRAMES: usize = 4;
+/// RTP clock ticks per millisecond of video (90 kHz).
+const TICKS_PER_MS: u32 = 90;
+/// How long the frames after a gap wait for a retransmission before the gap
+/// is declared lost, until [`Depacketizer::set_patience`]: 4 frames at 30 fps.
+const DEFAULT_PATIENCE: u32 = 12_000;
 
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 
@@ -50,13 +53,25 @@ pub struct Output {
     pub lost: bool,
 }
 
-#[derive(Default)]
 pub struct Depacketizer {
     pending: BTreeMap<u64, Packet>,
     /// Sequence number (extended to 64 bits) where the next frame starts.
     next_start: Option<u64>,
     /// Last extended sequence number seen, to extend the next one.
     last_ext: Option<u64>,
+    /// Video time (RTP ticks) complete after a gap before giving it up.
+    patience: u32,
+}
+
+impl Default for Depacketizer {
+    fn default() -> Self {
+        Self {
+            pending: BTreeMap::new(),
+            next_start: None,
+            last_ext: None,
+            patience: DEFAULT_PATIENCE,
+        }
+    }
 }
 
 impl Depacketizer {
@@ -103,6 +118,22 @@ impl Depacketizer {
             out.lost = true;
         }
         out
+    }
+
+    /// How long to wait for a missing packet, by the clock of the video: a
+    /// retransmission needs the same time at 30 and at 60 fps.
+    pub fn set_patience(&mut self, wait: Duration) {
+        self.patience = u32::try_from(wait.as_millis())
+            .unwrap_or(u32::MAX)
+            .saturating_mul(TICKS_PER_MS);
+    }
+
+    /// Something is missing between the next frame and the newest packet.
+    pub fn has_gap(&self) -> bool {
+        match (self.next_start, self.pending.last_key_value()) {
+            (Some(start), Some((&newest, _))) => newest - start + 1 != self.pending.len() as u64,
+            _ => false,
+        }
     }
 
     /// Sequence numbers missing between the next frame and the newest packet
@@ -178,8 +209,8 @@ impl Depacketizer {
         }
     }
 
-    /// A packet of the next frame never came: if enough later frames are
-    /// complete, gives it up and moves to the first packet of a later frame
+    /// A packet of the next frame never came: if the later frames complete
+    /// already cover the time to wait, gives it up and moves to the first packet of a later frame
     /// (by timestamp). `true` if it did.
     fn skip_lost(&mut self) -> bool {
         let Some(start) = self.next_start else {
@@ -190,12 +221,13 @@ impl Depacketizer {
             return false;
         };
         let broken = first.timestamp;
-        let later_ends = self
+        let waited = self
             .pending
             .range(start..)
-            .filter(|(_, p)| p.marker && p.timestamp != broken)
-            .count();
-        if later_ends < LOSS_AFTER_FRAMES {
+            .rev()
+            .find(|(_, p)| p.marker)
+            .map_or(0, |(_, p)| p.timestamp.wrapping_sub(broken));
+        if waited < self.patience {
             return false;
         }
         let Some(next) = self
@@ -448,26 +480,42 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_packet_is_given_up_after_some_frames() {
+    fn a_lost_packet_is_given_up_after_some_time() {
         let mut d = synced(10);
         let big = fu_packets(&nal(5, 2000), 1000);
         // Frame 1: packets 10, 11 (11 never arrives).
-        assert!(d.push(10, 1, big[0].1, &big[0].0).frames.is_empty());
-        // Later frames complete, but wait behind the gap...
-        for (seq, ts) in [(12u16, 2u32), (13, 3), (14, 4)] {
+        assert!(!d.push(10, 0, big[0].1, &big[0].0).lost && !d.has_gap());
+        // Later frames (30 fps) complete, but wait behind the gap...
+        for (seq, ts) in [(12u16, 3_000u32), (13, 6_000), (14, 9_000)] {
             let out = d.push(seq, ts, true, &nal(1, 5));
-            assert!(out.frames.is_empty() && !out.lost);
+            assert!(out.frames.is_empty() && !out.lost && d.has_gap());
         }
-        // ...until enough of them: the gap is given up, the loss reported.
-        let out = d.push(15, 5, true, &nal(1, 6));
+        // ...until they cover the time to wait: the gap is given up, the
+        // loss reported.
+        let out = d.push(15, 12_000, true, &nal(1, 6));
         assert!(out.lost);
         assert_eq!(out.frames.len(), 4);
         // Then everything flows again.
-        let out = d.push(16, 6, true, &nal(1, 7));
+        let out = d.push(16, 15_000, true, &nal(1, 7));
         assert_eq!(out.frames.len(), 1);
-        assert!(!out.lost && !is_keyframe(&out.frames[0]));
+        assert!(!out.lost && !is_keyframe(&out.frames[0]) && !d.has_gap());
         // Old and repeated packets are ignored.
-        assert!(d.push(12, 2, true, &nal(1, 5)).frames.is_empty());
+        assert!(d.push(12, 3_000, true, &nal(1, 5)).frames.is_empty());
+    }
+
+    #[test]
+    fn the_wait_is_the_same_at_any_frame_rate() {
+        for (fps, lost_after) in [(60u32, 12u16), (30, 6), (5, 1)] {
+            let mut d = synced(10);
+            d.set_patience(Duration::from_millis(200));
+            // Packet 11, the end of the first frame, never arrives.
+            d.push(10, 0, false, &nal(1, 5));
+            let given_up = (1u16..100).find(|n| {
+                let ts = u32::from(*n) * 90_000 / fps;
+                d.push(11 + n, ts, true, &nal(1, 5)).lost
+            });
+            assert_eq!(given_up, Some(lost_after), "{fps} fps");
+        }
     }
 
     #[test]
