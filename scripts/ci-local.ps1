@@ -6,6 +6,8 @@
 #   scripts\ci-local.ps1 -Publish -Candidate -Confirmed   candidate of a patch, when the owner asks for one
 #   scripts\ci-local.ps1 -Publish -Candidate -Confirmed   feature release candidate (v0.X.0-rc.N)
 #   scripts\ci-local.ps1 -Publish -Confirmed              feature release (v0.X.0), after its candidates
+#   … -SpareKey FILE                                      signs the update with the spare key in FILE, needed
+#                                                         after the everyday key changed (docs/development.md)
 #
 # (run with `powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1 …`)
 #
@@ -30,7 +32,8 @@ param(
     [switch]$Publish,
     [switch]$Candidate,
     [switch]$Confirmed,
-    [switch]$SkipSecurity
+    [switch]$SkipSecurity,
+    [string]$SpareKey
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,6 +94,20 @@ $version = ($meta.packages | Where-Object name -eq 'rico').version
 $commit = (git rev-parse HEAD).Trim()
 $branch = (git rev-parse --abbrev-ref HEAD).Trim()
 Write-Host "Rico $version, $branch @ $($commit.Substring(0, 8))"
+
+# The installed Ricos accept an update only from a key they know: with an
+# everyday key newer than the last final release, only the spare one works.
+if ($SpareKey) {
+    if (-not (Test-Path -LiteralPath $SpareKey -PathType Leaf)) { throw "Spare key not found: $SpareKey" }
+    $SpareKey = (Resolve-Path -LiteralPath $SpareKey).ProviderPath
+} elseif ($Publish) {
+    git fetch -q --tags origin
+    $last = git tag -l 'v*' --sort=-v:refname | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
+    $everyday = @(Select-String -Path src\update.rs -Pattern '// everyday: (\S+)')[0].Matches[0].Groups[1].Value
+    if (-not (git grep -F -e $everyday $last -- src/update.rs)) {
+        throw "Rico $last does not know the everyday key of this build: publish with -SpareKey FILE"
+    }
+}
 
 # A candidate is built as <version>-rc.N: the program (RICO_PRERELEASE) and
 # the installer know it is older than its final release (in-app updates).
@@ -263,7 +280,8 @@ if ($Publish) {
         [System.IO.File]::WriteAllLines($notes, $body, $utf8)
         # In-app updates: the signed manifest, when this build has the
         # owner's public keys (rico-sign status: 0 = yes, 3 = no keys yet).
-        # The everyday key comes from the system keychain (rico-sign keygen).
+        # The everyday key comes from the system keychain (rico-sign keygen),
+        # the spare one from its file (-SpareKey), which is only read.
         $assets = @($setup.FullName)
         $signer = Join-Path $root 'target\release\rico-sign.exe'
         & $signer status *> $null
@@ -271,11 +289,13 @@ if ($Publish) {
         if ($keys -eq 0) {
             $manifest = Join-Path $logs 'rico-update.json'
             Remove-Item "$manifest*" -ErrorAction SilentlyContinue
+            $signArgs = @('sign', $manifest)
+            if ($SpareKey) { $signArgs += @('--spare', $SpareKey) }
             $channel = if ($Candidate) { 'candidate' } else { 'stable' }
             $signed = (Invoke-Step 'manifest' $signer @('manifest', $setup.FullName, '--version', $full,
                     '--channel', $channel, '--notes', "https://github.com/Trive253x/rico/releases/tag/$tag",
                     '--out', $manifest)) -and
-                (Invoke-Step 'sign' $signer @('sign', $manifest)) -and
+                (Invoke-Step 'sign' $signer $signArgs) -and
                 (Invoke-Step 'verify' $signer @('verify', $manifest))
             if ($signed) { $assets += @($manifest, "$manifest.sig") } else { $ok = $false }
         } elseif ($keys -eq 3) {
