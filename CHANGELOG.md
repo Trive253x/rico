@@ -32,6 +32,12 @@ brackets are pull requests.
 - Fixed: on Windows, during a long call with the screen shared, the
   microphone or the speakers could stop opening ("Cannot change thread mode
   after it is set") until Rico was restarted.
+- **Fewer stutters in the streams and webcams you watch**: a lost packet is
+  asked again at once and waited for according to the ping. Before, with a
+  ping over about 50 ms it often came too late, and one lost packet cost about
+  a second of video. The connection also has room for larger bursts.
+- The log says how many lost packets came back, and what became of the
+  frames of your own stream.
 - Updates: a new everyday signing key, in place of the one lost with the old
   development PC. This release is signed with the spare key, which Rico
   already knows, so it installs like any other update.

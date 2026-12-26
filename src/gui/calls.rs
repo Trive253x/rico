@@ -682,7 +682,7 @@ impl Gui {
         } else if let Some(link) = &self.gateway_link {
             link.stop_stream(g.key.clone());
         }
-        tracing::info!("golive: stopped after {} frames", g.stats.video_sent);
+        tracing::info!("golive: stopped: {}", g.stats.video_out());
         // Dropping `g` stops the capture and releases the screen and the sound.
         drop(g);
         if let Some(r) = reason {
