@@ -29,6 +29,9 @@ brackets are pull requests.
 - **Reduce animations** (Settings › Accessibility) turns them all off. Until
   you choose, Rico follows Windows (Accessibility › Visual effects ›
   Animation effects), also when it changes.
+- Fixed: on Windows, during a long call with the screen shared, the
+  microphone or the speakers could stop opening ("Cannot change thread mode
+  after it is set") until Rico was restarted.
 
 ## 0.22.0 — 2026-12-25
 
