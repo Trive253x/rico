@@ -445,7 +445,7 @@ where
         if state.index >= frames.len() {
             state.index = 0;
         }
-        let mut next = *state.next_at.get_or_insert(now + frames[state.index].1);
+        let mut next = *state.next_at.get_or_insert_with(|| now + frames[state.index].1);
         // Frames whose time has passed are skipped: the speed stays right
         // even if the redraws come later than asked (grid, busy window).
         let mut skipped = 0;
