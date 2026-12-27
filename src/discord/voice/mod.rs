@@ -31,6 +31,7 @@
 //!
 //! No audio, video, keys or payloads are ever logged.
 
+mod congestion;
 pub mod crypto;
 pub mod dave;
 pub mod mock;
@@ -68,6 +69,7 @@ use crate::audio::FRAME_SAMPLES;
 use crate::i18n::t;
 use crate::video::encoder::{Outbox, Quality};
 use crate::video::h264;
+use congestion::Congestion;
 use crypto::{Cipher, Mode};
 use dave::{Dave, Reply};
 use rtp::RtpHeader;
@@ -514,6 +516,8 @@ fn emit<E: From<VoiceEvent>>(tx: &UnboundedSender<E>, ev: VoiceEvent) {
 struct Link {
     ssrc: u32,
     udp: Option<UdpSocket>,
+    sending: Congestion,
+    receiving: Congestion,
     cipher: Option<Cipher>,
     dave: Option<Dave>,
     /// External sender received before DAVE started.
@@ -650,7 +654,8 @@ impl Link {
             ssrc: self.ssrc,
         };
         let packet = cipher.encrypt_rtp(&header, payload, self.nonce)?;
-        udp.send(&packet).await?;
+        // Skipped or not, its number and its nonce are used.
+        self.sending.check(udp.send(&packet).await, Instant::now())?;
         self.sequence = self.sequence.wrapping_add(1);
         self.timestamp = self.timestamp.wrapping_add(rtp::SAMPLES_PER_FRAME);
         self.nonce = self.nonce.wrapping_add(1);
@@ -668,7 +673,8 @@ impl Link {
         body.extend_from_slice(&rtp::PLAYOUT_DELAY);
         body.extend_from_slice(payload);
         let packet = cipher.encrypt_rtcp(&header.clear_bytes(), &body, self.nonce)?;
-        udp.send(&packet).await?;
+        // If it is skipped, the viewers ask for it again.
+        self.sending.check(udp.send(&packet).await, Instant::now())?;
         self.nonce = self.nonce.wrapping_add(1);
         Ok(())
     }
@@ -1772,6 +1778,8 @@ async fn session<E: From<VoiceEvent>>(
                         let (udp, address, port) = discover(&ready).await?;
                         link.ssrc = ready.ssrc;
                         link.udp = Some(udp);
+                        link.sending = Congestion::default();
+                        link.receiving = Congestion::default();
                         link.cipher = None;
                         // The server's SSRCs for our video, or the usual ones after ours.
                         let (video, rtx) = ready
@@ -1932,12 +1940,17 @@ async fn session<E: From<VoiceEvent>>(
                 }
             }
             r = recv_udp(link.udp.as_ref(), &mut buf) => {
-                let n = r.context("UDP receive")?;
-                link.on_udp(&buf[..n], media);
-                link.resend_lost().await?;
-                // At once, not at the next tick: the frames wait for it.
-                if link.video.as_ref().is_some_and(VideoIn::has_gaps) {
-                    link.request_missing().await;
+                match link.receiving.check(r, Instant::now()).context("UDP receive")? {
+                    Some(n) => {
+                        link.on_udp(&buf[..n], media);
+                        link.resend_lost().await?;
+                        // At once, not at the next tick: the frames wait for it.
+                        if link.video.as_ref().is_some_and(VideoIn::has_gaps) {
+                            link.request_missing().await;
+                        }
+                    }
+                    // A moment for the queue, not a busy loop.
+                    None => tokio::time::sleep(Duration::from_millis(5)).await,
                 }
             }
             () = outbox_ready(outbox.as_deref()) => link.send_video().await?,
