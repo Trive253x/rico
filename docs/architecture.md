@@ -52,6 +52,7 @@ src/
 │       ├── dave.rs         DAVE end-to-end encryption (opcodes 21–31)
 │       ├── crypto.rs       encryption of audio packets (AES-GCM, XChaCha20)
 │       ├── rtp.rs          RTP headers, IP discovery, RTCP NACK/PLI, RTX
+│       ├── congestion.rs   the system's network queue full: packets skipped
 │       ├── video_in.rs     received video: one decoder per source, only while shown
 │       └── mock.rs         local fake voice server (demo and tests)
 ├── gui/

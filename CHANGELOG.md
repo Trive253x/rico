@@ -39,6 +39,9 @@ brackets are pull requests.
 - Fixed: on Windows, during a long call with the screen shared, the
   microphone or the speakers could stop opening ("Cannot change thread mode
   after it is set") until Rico was restarted.
+- Fixed: Rico could leave and join a call or a stream again by itself when
+  Windows' network queue was full for a moment ("os error 10055"). Now it
+  skips that packet and goes on.
 - **Fewer stutters in the streams and webcams you watch**: a lost packet is
   asked again at once and waited for according to the ping. Before, with a
   ping over about 50 ms it often came too late, and one lost packet cost about

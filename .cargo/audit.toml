@@ -39,6 +39,14 @@
 # which openmls 0.5 does not allow. Approved by the owner on 2026-11-30.
 # Review when openmls/davey move to curve25519-dalek 5, or if Rico is ever
 # built with nightly.
+#
+# RUSTSEC-2026-0724 (zbus 5.19.0, Linux only: iced_winit → mundy, dark-light,
+# rfd → ashpd): a D-Bus message with an unknown header field stops the
+# connection. Another program already running in the user's session could
+# make the file dialog and the dark theme detection stop working; no data is
+# exposed. Not compiled on Windows. The fix is 6.9.0, which mundy 0.2 (iced
+# 0.14) and dark-light 3.0 do not allow. Approved by the owner on 2026-12-27.
+# Review when iced or dark-light move to zbus 6.
 ignore = [
     "RUSTSEC-2023-0071",
     "RUSTSEC-2026-0387",
@@ -51,4 +59,5 @@ ignore = [
     "RUSTSEC-2026-0330",
     "RUSTSEC-2026-0331",
     "RUSTSEC-2026-0620",
+    "RUSTSEC-2026-0724",
 ]
