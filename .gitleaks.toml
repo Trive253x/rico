@@ -17,7 +17,9 @@ useDefault = true
 # Scope: only that commit AND only that file; every other commit and file is
 # scanned as before.
 # Responsible: the owner (Trive253x), approved on 2026-11-18.
-# Review: 2027-02-18, or earlier when feat/captcha is merged or deleted.
+# Reviewed on 2026-12-27: feat/captcha was merged (0.17.0) and then reverted;
+# the commit is in the history of main, so the exception stays.
+# Review: 2027-02-18.
 [allowlist]
 description = "Public hCaptcha sitekey in a test fixture of commit 68f14df (feat/captcha)"
 condition = "AND"

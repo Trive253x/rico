@@ -1,12 +1,6 @@
 # Configurazione di cargo-audit.
 
 [advisories]
-# RUSTSEC-2023-0071 (crate rsa, "Marvin attack"): canale laterale sui tempi della
-# decifratura RSA, senza correzione nella serie 0.9. Qui non è sfruttabile: la
-# chiave viene generata a ogni login con QR, usata in locale per tre decifrature
-# e poi scartata, mentre l'attacco richiede di misurare i tempi di moltissime
-# decifrature fatte con la stessa chiave. Da rivedere quando esce rsa 0.10.
-#
 # DAVE (voice end-to-end encryption) dependencies, pulled in by davey 0.2 →
 # openmls_rust_crypto 0.5 → hpke-rs 0.6 / p256 0.13. None has a fix that
 # davey's version constraints allow. Approved by the owner on 2026-11-07.
@@ -33,8 +27,7 @@
 # x25519-dalek in openmls/davey, DAVE): wrong scalar multiplication in the
 # AVX-512 backend. In 4.1.3 that backend is used only when built with a
 # nightly compiler on a CPU with AVX-512; Rico is built with stable Rust
-# (PC 1.100, Linux 1.97), which uses the AVX2 or the serial backend, both
-# unaffected. Worst case if it were used: a valid signature of a call's
+# (1.101), which uses the AVX2 or the serial backend, both unaffected. Worst case if it were used: a valid signature of a call's
 # participant seen as invalid (the call fails), no leak. The fix is 5.1.0,
 # which openmls 0.5 does not allow. Approved by the owner on 2026-11-30.
 # Review when openmls/davey move to curve25519-dalek 5, or if Rico is ever
@@ -48,7 +41,6 @@
 # 0.14) and dark-light 3.0 do not allow. Approved by the owner on 2026-12-27.
 # Review when iced or dark-light move to zbus 6.
 ignore = [
-    "RUSTSEC-2023-0071",
     "RUSTSEC-2026-0387",
     "RUSTSEC-2026-0207",
     "RUSTSEC-2026-0208",

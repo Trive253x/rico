@@ -100,16 +100,16 @@ fn option(args: &[String], name: &str) -> Option<String> {
         .cloned()
 }
 
-fn new_key() -> SigningKey {
+fn new_key() -> Result<SigningKey> {
     let mut seed = [0u8; 32];
-    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut seed);
+    rand::TryRng::try_fill_bytes(&mut rand::rngs::SysRng, &mut seed)?;
     let key = SigningKey::from_bytes(&seed);
     seed.fill(0);
-    key
+    Ok(key)
 }
 
 fn keygen(spare: Option<PathBuf>) -> Result<()> {
-    let key = new_key();
+    let key = new_key()?;
     if let Some(path) = spare {
         write_key(&path, &key)?;
     } else {
@@ -249,9 +249,9 @@ mod tests {
     fn a_key_file_comes_back_the_same_and_is_never_replaced() {
         let path = std::env::temp_dir().join(format!("rico-sign-test-{}.key", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        let key = new_key();
+        let key = new_key().unwrap();
         write_key(&path, &key).unwrap();
-        assert!(write_key(&path, &new_key()).is_err());
+        assert!(write_key(&path, &new_key().unwrap()).is_err());
         assert_eq!(key_file(&path).unwrap().to_bytes(), key.to_bytes());
         std::fs::write(&path, "not a key").unwrap();
         assert!(key_file(&path).is_err());
