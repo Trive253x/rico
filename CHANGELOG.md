@@ -48,6 +48,8 @@ brackets are pull requests.
   a second of video. The connection also has room for larger bursts.
 - The log says how many lost packets came back, and what became of the
   frames of your own stream.
+- Sign-in with the QR code: `rsa` 0.10, which closes a timing weakness of the
+  old version (RUSTSEC-2023-0071; it was not exploitable in Rico).
 - Updates: a new everyday signing key, in place of the one lost with the old
   development PC. This release is signed with the spare key, which Rico
   already knows, so it installs like any other update.

@@ -19,10 +19,11 @@ use base64::{
     Engine as _,
 };
 use futures_util::StreamExt;
-use rand::rngs::OsRng;
-use rsa::{pkcs8::EncodePublicKey, Oaep, RsaPrivateKey, RsaPublicKey};
+use rand::rngs::SysRng;
+use rsa::pkcs8::EncodePublicKey;
+use rsa::sha2::{Digest, Sha256};
+use rsa::{Oaep, PrivateKey, PublicKey};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use tokio::{
     sync::mpsc::UnboundedSender,
     task::JoinHandle,
@@ -68,9 +69,9 @@ fn emit<E: From<AuthEvent>>(tx: &UnboundedSender<E>, ev: AuthEvent) {
     let _ = tx.send(ev.into());
 }
 
-fn decrypt(key: &RsaPrivateKey, b64: &str) -> Result<Vec<u8>> {
+fn decrypt(key: &PrivateKey, b64: &str) -> Result<Vec<u8>> {
     let data = STANDARD.decode(b64).context("invalid base64")?;
-    key.decrypt(Oaep::new::<Sha256>(), &data)
+    key.decrypt(Oaep::<Sha256>::new(), &data)
         .context("RSA decryption failed")
 }
 
@@ -91,8 +92,8 @@ async fn flow<E: From<AuthEvent>>(tx: &UnboundedSender<E>) -> Result<()> {
             .into(),
         ),
     );
-    let key = tokio::task::spawn_blocking(|| RsaPrivateKey::new(&mut OsRng, 2048)).await??;
-    let public_key = RsaPublicKey::from(&key).to_public_key_der()?;
+    let key = tokio::task::spawn_blocking(|| PrivateKey::new(&mut SysRng, 2048)).await??;
+    let public_key = PublicKey::from(&key).to_public_key_der()?;
     let public_b64 = STANDARD.encode(public_key.as_bytes());
 
     emit(
@@ -161,7 +162,7 @@ async fn flow<E: From<AuthEvent>>(tx: &UnboundedSender<E>) -> Result<()> {
     }
 }
 
-async fn exchange_ticket(ticket: &str, key: &RsaPrivateKey) -> Result<String> {
+async fn exchange_ticket(ticket: &str, key: &PrivateKey) -> Result<String> {
     let http = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(20))
@@ -201,6 +202,18 @@ async fn exchange_ticket(ticket: &str, key: &RsaPrivateKey) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_encrypted_for_our_key_is_read() {
+        // The smallest key allowed: only to make the test quick.
+        let key = PrivateKey::new(&mut SysRng, 1024).unwrap();
+        let sent = PublicKey::from(&key)
+            .encrypt(&mut SysRng, Oaep::<Sha256>::new(), b"fake nonce")
+            .unwrap();
+        assert_eq!(decrypt(&key, &STANDARD.encode(&sent)).unwrap(), b"fake nonce");
+        assert!(decrypt(&key, &STANDARD.encode(&sent[1..])).is_err());
+        assert!(decrypt(&key, "not base64!").is_err());
+    }
 
     /// Live handshake up to the QR code: no account involved.
     /// `cargo test -- --ignored`

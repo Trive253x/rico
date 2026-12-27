@@ -105,10 +105,10 @@ qrcode = { version = "0.15", default-features = false }
 # dialog; Linux: the XDG portal, no GTK). Approved by the owner with item 3.1
 # of docs/todo.md (2026-11-16).
 rfd = { version = "0.16", default-features = false, features = ["tokio", "xdg-portal"] }
-rand = "0.8"
+rand = "0.10"
 ratatui = "0.30"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rsa = { version = "0.9", features = ["sha2"] }
+rsa = "0.10"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
