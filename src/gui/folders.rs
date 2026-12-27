@@ -16,6 +16,7 @@ use iced::{Color, Element, Length};
 
 use super::icons::{self, icon};
 use super::motion::{self, button};
+use super::reveal;
 use super::style::*;
 use super::{Message, Preview};
 use crate::discord::folders::GuildFolders;
@@ -249,18 +250,20 @@ pub fn rail_folder<'a>(
         marker_height,
         key,
     );
-    if !open {
-        return head_row;
-    }
-    let mut inner = Column::new().spacing(8).align_x(Horizontal::Center);
-    inner = inner.push(head_row);
+    let mut servers = Column::new().spacing(8).padding([8, 0]);
     for &i in guilds {
-        inner = inner.push(guild_button(i));
+        servers = servers.push(guild_button(i));
     }
-    container(inner)
-        .padding([4, 0])
-        .style(rounded(Color { a: 0.18, ..tint }, 12.0))
-        .into()
+    let band = if open {
+        Color { a: 0.18, ..tint }
+    } else {
+        Color::TRANSPARENT
+    };
+    motion::band(
+        column![head_row, reveal::reveal(servers, open, reveal::Grows::Down, key)],
+        band,
+        4.0,
+    )
 }
 
 /// The editor window.

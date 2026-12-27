@@ -26,6 +26,13 @@ brackets are pull requests.
 - A watched stream shrinks to the mini player and grows back from it, keeping
   its proportions.
 - The download of an update has a bar, which moves on smoothly.
+- **More things move**: a new message rises from below and moves the others up
+  (only at the end of the chat), pictures fade in when they arrive, folders
+  open and close by growing, and so does the member list, pushing the chat.
+  In a call whoever comes in grows in their place, whoever leaves fades away,
+  and the others go to their new place.
+- The green dot next to who is speaking in the channel list is gone: the name
+  in green stays.
 - **Reduce animations** (Settings › Accessibility) turns them all off. Until
   you choose, Rico follows Windows (Accessibility › Visual effects ›
   Animation effects), also when it changes.

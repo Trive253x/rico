@@ -91,6 +91,9 @@ src/
 │   │                       full-screen view and back
 │   ├── motion.rs           short animations: buttons, panels, switches,
 │   │                       highlight
+│   ├── arrivals.rs         the messages: a new one rises from below
+│   ├── reveal.rs           what opens by growing: folders, member list
+│   ├── tiles.rs            the people of a call, who move to their places
 │   ├── picker.rs           GIF and emoji picker
 │   ├── compose.rs          reply, edit and delete bars, files to upload,
 │   │                       actions over the message under the mouse
@@ -222,6 +225,10 @@ Choices that matter:
   A picture that opens in full screen (`gui/flight.rs`) asks the
   chat's widgets where it is. The video of a stream remembers where it was
   last drawn, so its next view (mini player, big one) starts from there.
+  Folders and the member list (`gui/reveal.rs`) change the room they take:
+  their content keeps its full size and is cut, and the window is laid out
+  again at each step. The tiles of a call (`gui/tiles.rs`) keep each person's
+  widget state by user ID; of who has left only the picture is still drawn.
 - **Small images** (server emojis, avatars, server icons, profile banners):
   separate cache (`small_images`, at most 800) with its own download limit;
   avatars and icons are decoded and cut to shape off the interface thread, so

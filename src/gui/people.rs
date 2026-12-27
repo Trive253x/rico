@@ -712,6 +712,7 @@ impl Gui {
             Message::CloseProfile => self.profile = None,
             Message::ToggleMemberList => {
                 self.settings.member_list = !self.settings.member_list;
+                self.members_closed = (!self.settings.member_list).then(std::time::Instant::now);
                 let save = self.save_settings();
                 let sub = self.subscribe_member_list(1);
                 return Task::batch([save, sub, self.request_small_images()]);
