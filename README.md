@@ -190,12 +190,12 @@ The full list, in order and with the reasons, is in
   Linux;
   server management; the terminal interface at the level of the
   graphical one.
-- **Releases**: signed installer, Linux packages in the releases, macOS
+- **Releases**: Linux packages in the releases, macOS
   builds.
 
 ## Building
 
-Stable Rust ≥ 1.88 is needed ([rustup.rs](https://rustup.rs)). On Windows also
+Stable Rust ≥ 1.91 is needed ([rustup.rs](https://rustup.rs)). On Windows also
 the Visual Studio Build Tools (the Rust installer asks for them), with the
 CMake component: it builds libopus. NASM on the PATH makes OpenH264 (stream
 video) use its assembly: without it the build works but video is several

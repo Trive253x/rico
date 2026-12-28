@@ -23,10 +23,7 @@ Proposed on 2026-11-25; the owner decides when Rico is 1.0 (no date). 1.0
 is published as any release, after the owner's confirmation, when all of
 these hold:
 
-- **Signed installer** (4.1), so Windows stops warning whoever installs it.
-- **Stable voice**: at least one or two weeks of use with 0.20.0 or later
-  with no reports of gaps or lag in the voice (DPDFNet, RTP timestamps, the
-  1 ms timer).
+- **Stable voice**: done, confirmed by the owner (2026-12-28).
 - **Embeds and spoilers**: done in 0.20.0 (animated avatars, the rest of 3.4, can wait).
 - **Threads, pinned messages and search**: done in 0.22.0 (forums, 3.8, can
   wait); to try on Discord, see section 2.
@@ -77,8 +74,7 @@ replied message and the email login were tried by the owner on Discord
 
 | # | What | Who |
 |---|---|---|
-| 4.1 | Signed installer, so SmartScreen stops warning (options: Certum Open Source with a public repository, Certum OV, Azure Artifact Signing only for US/Canada). | owner's choice |
 | 4.2 | Builds and tests for macOS; Linux packages (`.deb`, `.rpm`: `scripts/package-linux.sh`, from 0.20.0) built on an old distribution (glibc: today Ubuntu 24.04), and tried on a Linux desktop, voice included (ALSA through cpal from 0.20.0, not tested). | M |
 | 4.3 | Delete the old `nightly` release and the old pre-releases on GitHub. | the owner (refused to the assistant) |
 | 4.4 | Replace `chrono` (unmaintained, RUSTSEC-2026-0543; no known vulnerability) with `jiff` (or `time`, already in `Cargo.lock`): about 40 uses in 13 files (message times, profile dates, timeout and status expiry, `rico-sign`, update freshness). With tests on times before and after; when a vulnerability appears or at the next dependency round. The other unmaintained crates `cargo audit` reports (`zbus_names`, `zvariant`, `zvariant_derive`, `rustybuzz`, `ttf-parser`, `paste`, `instant`, `pin-utils`, `proc-macro-error2`, `libcrux-aesgcm`) and the unsound `lru` 0.16 come through iced 0.14 and OpenMLS 0.8 (davey): they go away with their updates. Checked 2026-11-23. | M |
-| 4.5 | The updates left out of Dependabot's #124 (checked 2026-12-22). **Wait for davey**: `openmls` 0.9 and `openmls_basic_credential` 0.6 (davey 0.2.1 still uses openmls 0.8, and the demo's voice server must use the same); until then `curve25519-dalek` 4.1.3 and its exception stay. **Together, in a crypto pull request**: `sha2` 0.11 with `rsa` 0.10, `rand` 0.10, `aes-gcm` and `chacha20poly1305` 0.11 (code to adapt in the voice packets, the QR login and the update check). **To decide**: `rustls` after 0.23.47 deprecates the `ring` provider Rico uses. **To try on Windows**: `windows` 0.101 (a fix in the webcam), `windows-sys`, `windows-registry`, `wasapi`, `global-hotkey`. Not tried on their own: `ed25519-dalek` 3 (signature of the updates), `unicode-width`. | M |
+| 4.5 | The updates left out of Dependabot's #143 (checked 2026-12-28; `rsa` 0.10 and `rand` 0.10 are done). **Wait for davey**: `openmls` 0.10 and `openmls_basic_credential` 0.7 (davey 0.2.1, still the latest, uses openmls 0.8, and the demo's voice server must use the same); until then `curve25519-dalek` 4.1.3 and its exception stay. **Together, in a crypto pull request**: `sha2`, `aes-gcm` and `chacha20poly1305` 0.11 (code to adapt in the voice packets and the update check), and `ed25519-dalek` 3 (signature of the updates). **To decide**: `rustls` after 0.23.47 deprecates the `ring` provider Rico uses. **To try on Windows**: `windows`, `windows-sys` and `windows-registry` 0.101 (a fix in the webcam), `wasapi` 0.28, `global-hotkey` 0.11, `tauri-winrt-notification` 0.9; windows-capture 2.0.1 and cpal 0.18.2, the latest, still use `windows` 0.62. | M |
