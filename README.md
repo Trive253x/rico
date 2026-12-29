@@ -68,9 +68,9 @@ in the top bar or on the login screen, or `--lang it`).
 | Push-to-talk (also with Rico in the background), noise suppression to choose (Standard, RNNoise, DPDFNet 16 kHz; RNNoise takes over when the computer cannot keep up with DPDFNet, from 0.20.0), echo cancellation, automatic gain, verification code per person | ✅ from 0.19.0 |
 | Moderation from the user card (mute, deafen, move, disconnect, timeout, kick, ban) with permissions and confirmation | ✅ tested on Discord |
 | Replying, reacting, uploading files (drag and drop), editing and deleting your messages, going to the replied message | ✅ tested on Discord |
-| Threads: under their channel, the list of active and archived ones, joining and leaving, reading and writing | 🧪 from 0.22.0, tested in the demo, not yet on Discord |
-| Search in messages (server, channel or conversation; images, files, links), going to the result | 🧪 from 0.22.0, tested in the demo, not yet on Discord |
-| Pinned messages of a channel: the list, and going to the message however old it is | 🧪 from 0.22.0, tested in the demo, not yet on Discord |
+| Threads: under their channel, the list of active and archived ones, joining and leaving, reading and writing | ✅ from 0.22.0, tested on Discord |
+| Search in messages (server, channel or conversation; images, files, links), going to the result | ✅ from 0.22.0, tested on Discord |
+| Pinned messages of a channel: the list, and going to the message however old it is | ✅ from 0.22.0, tested on Discord |
 | Attach button with the system's file dialog | ✅ |
 | Right-click menu on messages (react, reply, edit, copy text, link or ID, delete) | ✅ |
 | Selecting part of a message's text with the mouse and copying it (Ctrl+C), as on Discord | ✅ from 0.20.0 (not in messages with server emojis) |
