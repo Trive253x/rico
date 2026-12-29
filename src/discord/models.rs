@@ -362,6 +362,16 @@ pub struct VoiceMember {
     pub user: Option<User>,
 }
 
+/// The call a message of type [`CALL`] is about.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct MessageCall {
+    #[serde(default)]
+    pub participants: Vec<String>,
+    /// `None` while it is on.
+    #[serde(default)]
+    pub ended_timestamp: Option<String>,
+}
+
 /// `CALL_CREATE` and `CALL_UPDATE`: a call in a private conversation.
 #[derive(Debug, Clone, Deserialize)]
 pub struct CallUpdate {
@@ -547,6 +557,8 @@ pub struct MessageReference {
     pub channel_id: Option<String>,
 }
 
+/// A call was started in a private conversation.
+pub const CALL: u8 = 3;
 /// A thread was created: its name, in the parent channel.
 pub const THREAD_CREATED: u8 = 18;
 /// First message of a thread started from another message.
@@ -588,6 +600,9 @@ pub struct Message {
     /// bots' cards. At most [`MAX_EMBEDS`].
     #[serde(default, deserialize_with = "bounded_embeds")]
     pub embeds: Vec<Embed>,
+    /// Only in messages of type [`CALL`].
+    #[serde(default)]
+    pub call: Option<MessageCall>,
     /// Only from the gateway, in servers: the author as a member.
     #[serde(default)]
     pub member: Option<GuildMember>,
@@ -820,6 +835,9 @@ pub struct MessageUpdate {
     /// Discord adds link previews with a later `MESSAGE_UPDATE`.
     #[serde(default, deserialize_with = "some_bounded_embeds")]
     pub embeds: Option<Vec<Embed>>,
+    /// The call ended, or someone else came in.
+    #[serde(default)]
+    pub call: Option<MessageCall>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

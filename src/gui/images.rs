@@ -219,6 +219,20 @@ impl Gui {
                 }
             }
         }
+        // The people of our private call, and whoever is calling us.
+        let ours = self
+            .voice
+            .as_ref()
+            .filter(|v| v.guild_id.is_none())
+            .map(|v| v.channel_id.as_str());
+        for call in self.store.incoming_calls().into_iter().chain(ours) {
+            let people = self.store.voice_members(call);
+            for (user, _) in people.iter().chain(&self.store.rung_people(call)) {
+                if let Some(url) = self.store.avatar_url(None, user, AVATAR_PX) {
+                    wanted.push(as_avatar(url));
+                }
+            }
+        }
         let channel = self.store.current.clone();
         let guild = channel
             .as_ref()

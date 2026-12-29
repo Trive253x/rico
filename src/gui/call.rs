@@ -39,6 +39,9 @@ pub const PEOPLE_WIDTH: f32 = 240.0;
 /// A tile in the people column, and a big one (16:9 both).
 const SIDE_TILE: (f32, f32) = (216.0, 121.5);
 const BIG_TILE: (f32, f32) = (320.0, 180.0);
+const BIG_GAP: f32 = 12.0;
+/// A private call with up to this many people is in the middle of the window.
+const CENTRED: usize = 3;
 /// Most picture slots kept: more than the connection decodes at once.
 const MAX_CAMERAS: usize = 16;
 const CONTROL: f32 = 40.0;
@@ -146,6 +149,9 @@ pub struct Context<'a> {
     pub live: bool,
 }
 
+/// (id, name) of some people.
+type People = Vec<(String, String)>;
+
 /// The whole view: the people column (if `people` and there is something
 /// in the middle) and `stage`; without a stage, the streams or the people
 /// as tiles in the middle.
@@ -155,6 +161,7 @@ pub fn view<'a>(c: Context<'a>, stage: Option<Element<'a, Message>>, people: boo
     let members = c.store.voice_members(&v.channel_id);
     let streams = streams_of(c.store, v.guild_id.as_deref(), &v.channel_id, &members);
     let count = members.len();
+    let rung = c.store.rung_people(&v.channel_id);
     // A stream on black; the tiles on the window's background.
     let background = if stage.is_some() {
         iced::Color::BLACK
@@ -165,15 +172,21 @@ pub fn view<'a>(c: Context<'a>, stage: Option<Element<'a, Message>>, people: boo
         Some(stage) => (stage, people),
         // Two or more watched, none in focus: live, side by side.
         None if !c.watching.is_empty() => (watched_stage(c, count, &streams), people),
-        None if streams.is_empty() => (
-            idle_stage(c, count, scrolled(people_grid(c, members.clone()))),
-            false,
-        ),
+        None if streams.is_empty() => {
+            let shown = count + rung.len();
+            let grid = people_grid(c, members.clone(), rung.clone());
+            let grid = if v.guild_id.is_none() && shown <= CENTRED {
+                centred(grid, shown)
+            } else {
+                scrolled(grid)
+            };
+            (idle_stage(c, count, grid), false)
+        }
         None => (idle_stage(c, count, scrolled(streams_grid(c, &streams))), people),
     };
     let mut page = row![].height(Length::Fill);
     if side {
-        page = page.push(people_column(c, members));
+        page = page.push(people_column(c, members, rung));
     }
     page = page.push(container(middle).width(Length::Fill).height(Length::Fill));
     opaque(
@@ -185,7 +198,7 @@ pub fn view<'a>(c: Context<'a>, stage: Option<Element<'a, Message>>, people: boo
 }
 
 /// The people of the channel, one under the other.
-fn people_column(c: Context<'_>, people: Vec<(String, String)>) -> Element<'_, Message> {
+fn people_column(c: Context<'_>, people: People, rung: People) -> Element<'_, Message> {
     let header = row![
         text(t("IN THE CHANNEL", "NEL CANALE"))
             .size(11)
@@ -194,7 +207,7 @@ fn people_column(c: Context<'_>, people: Vec<(String, String)>) -> Element<'_, M
         space::horizontal(),
         text(people.len().to_string()).size(11).color(pal::muted()),
     ];
-    let list = tiles_of(c, people, SIDE_TILE, 8.0, pal::panel());
+    let list = tiles_of(c, people, rung, SIDE_TILE, 8.0, pal::panel());
     container(column![header, scrollable(list).height(Length::Fill)].spacing(10))
         .padding([14, 12])
         .width(PEOPLE_WIDTH)
@@ -204,21 +217,24 @@ fn people_column(c: Context<'_>, people: Vec<(String, String)>) -> Element<'_, M
 }
 
 /// Nobody streaming: the people as big tiles.
-fn people_grid(c: Context<'_>, people: Vec<(String, String)>) -> Element<'_, Message> {
-    tiles_of(c, people, BIG_TILE, 12.0, pal::bg())
+fn people_grid(c: Context<'_>, people: People, rung: People) -> Element<'_, Message> {
+    tiles_of(c, people, rung, BIG_TILE, BIG_GAP, pal::bg())
 }
 
 /// A tile for each person, which moves when someone comes in or leaves.
 fn tiles_of(
     c: Context<'_>,
-    people: Vec<(String, String)>,
+    people: People,
+    rung: People,
     size: (f32, f32),
     gap: f32,
     behind: iced::Color,
 ) -> Element<'_, Message> {
     let people = people
         .into_iter()
-        .map(|(user_id, name)| tiles::Tile {
+        .map(|p| (p, false))
+        .chain(rung.into_iter().map(|p| (p, true)))
+        .map(|((user_id, name), rung)| tiles::Tile {
             key: motion::key(&user_id),
             face: tiles::Face {
                 image: match picture(c, &user_id) {
@@ -228,10 +244,87 @@ fn tiles_of(
                 colour: user_color(&user_id),
                 size: face_size(size),
             },
-            content: tile(c, user_id, name, size),
+            content: if rung {
+                rung_tile(c, &user_id, name, size)
+            } else {
+                tile(c, user_id, name, size)
+            },
         })
         .collect();
     tiles::tiles(people, motion::key(&c.voice.channel_id), gap, behind)
+}
+
+/// Someone who has not answered yet: their picture, half hidden.
+fn rung_tile<'a>(c: Context<'a>, user_id: &str, name: String, size: (f32, f32)) -> Element<'a, Message> {
+    let face = face_size(size);
+    let veiled = stack![
+        avatar_with(&name, user_id, face, picture(c, user_id)),
+        container(space::horizontal())
+            .width(face)
+            .height(face)
+            .style(rounded(
+                iced::Color {
+                    a: 0.45,
+                    ..pal::soft()
+                },
+                face / 2.0
+            )),
+    ];
+    let body = column![
+        veiled,
+        text(t("Ringing…", "Squilla…")).size(13).color(pal::yellow())
+    ]
+    .spacing(8)
+    .align_x(iced::Alignment::Center);
+    let label = container(name_text(name))
+        .padding([3, 7])
+        .style(rounded(overlay(), 4.0));
+    let content = stack![
+        container(body).center(Length::Fill).style(fill(pal::soft())),
+        in_the_corner(label)
+    ];
+    card(content, size, pal::border(), 1.0)
+}
+
+/// The name on a tile.
+fn name_text<'a>(name: String) -> iced::widget::Text<'a> {
+    text(name)
+        .size(12)
+        .font(SEMIBOLD)
+        .shaping(Shaping::Advanced)
+        .wrapping(text::Wrapping::None)
+}
+
+/// At the bottom left of a tile.
+fn in_the_corner<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(6)
+        .align_y(Vertical::Bottom)
+        .into()
+}
+
+/// The frame of a tile.
+fn card<'a>(
+    content: impl Into<Element<'a, Message>>,
+    size: (f32, f32),
+    ring: iced::Color,
+    width: f32,
+) -> Element<'a, Message> {
+    container(content)
+        .width(size.0)
+        .height(size.1)
+        .clip(true)
+        .style(move |_| container::Style {
+            border: Border {
+                color: ring,
+                width,
+                radius: border::radius(tiles::RADIUS),
+            },
+            ..Default::default()
+        })
+        .into()
 }
 
 /// Someone's picture, and how big it is in their tile.
@@ -263,13 +356,7 @@ fn tile<'a>(c: Context<'a>, user_id: String, name: String, size: (f32, f32)) -> 
             .style(fill(pal::soft()))
             .into()
     };
-    let mut label = row![text(name)
-        .size(12)
-        .font(SEMIBOLD)
-        .shaping(Shaping::Advanced)
-        .wrapping(text::Wrapping::None)]
-    .spacing(6)
-    .align_y(Vertical::Center);
+    let mut label = row![name_text(name)].spacing(6).align_y(Vertical::Center);
     if let Some(m) = voice_ui::marks(flags, c.audio.muted_users.contains(&user_id), 13.0) {
         label = label.push(m);
     }
@@ -284,26 +371,12 @@ fn tile<'a>(c: Context<'a>, user_id: String, name: String, size: (f32, f32)) -> 
         label = label.push(badge(t("WATCHING", "IN VISIONE"), pal::accent()));
     }
     let name_chip = container(label).padding([3, 7]).style(rounded(overlay(), 4.0));
-    let ring = if speaking { pal::green() } else { pal::border() };
-    let card = container(stack![
-        back,
-        container(name_chip)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(6)
-            .align_y(Vertical::Bottom),
-    ])
-    .width(size.0)
-    .height(size.1)
-    .clip(true)
-    .style(move |_| container::Style {
-        border: Border {
-            color: ring,
-            width: if speaking { 3.0 } else { 1.0 },
-            radius: border::radius(tiles::RADIUS),
-        },
-        ..Default::default()
-    });
+    let (ring, width) = if speaking {
+        (pal::green(), 3.0)
+    } else {
+        (pal::border(), 1.0)
+    };
+    let card = card(stack![back, in_the_corner(name_chip)], size, ring, width);
     let guild = v.guild_id.clone();
     super::context::RightClick::new(card, move |at| Message::OpenUserMenu {
         user_id: user_id.clone(),
@@ -438,6 +511,15 @@ fn live_tile<'a>(c: Context<'a>, w: &'a WatchUi, size: (f32, f32)) -> Element<'a
     .into()
 }
 
+/// The few people of a private call, in the middle.
+fn centred(grid: Element<'_, Message>, people: usize) -> Element<'_, Message> {
+    let people = people.max(1) as f32;
+    container(container(grid).max_width(people * (BIG_TILE.0 + BIG_GAP) - BIG_GAP))
+        .center(Length::Fill)
+        .padding([8, 18])
+        .into()
+}
+
 /// Tiles that may not fit: they scroll.
 fn scrolled(content: Element<'_, Message>) -> Element<'_, Message> {
     scrollable(container(content).padding([8, 18]).width(Length::Fill))
@@ -450,14 +532,31 @@ fn scrolled(content: Element<'_, Message>) -> Element<'_, Message> {
 fn idle_stage<'a>(c: Context<'a>, count: usize, content: Element<'a, Message>) -> Element<'a, Message> {
     let v = c.voice;
     let channel = c.store.voice_place(&v.channel_id);
+    let (mark, name, people) = if v.guild_id.is_some() {
+        (
+            None,
+            format!("🔊 {channel}"),
+            tf!("· {} in the channel", "· {} nel canale", count),
+        )
+    } else {
+        let phone = icons::icon(&icons::PHONE, 16.0, pal::green());
+        let ringing = c.store.rung_people(&v.channel_id).len();
+        let people = match (count, ringing) {
+            (0 | 1, 1..) => t("· waiting for an answer", "· in attesa di risposta").to_string(),
+            (_, 0) => tf!("· {} in the call", "· {} nella chiamata", count),
+            _ => tf!(
+                "· {} in the call, ringing: {}",
+                "· {} nella chiamata, squillano: {}",
+                count,
+                ringing
+            ),
+        };
+        (Some(phone), channel, people)
+    };
     let header = row![
-        text(format!("🔊 {channel}"))
-            .size(15)
-            .font(SEMIBOLD)
-            .shaping(Shaping::Advanced),
-        text(tf!("· {} in the channel", "· {} nel canale", count))
-            .size(13)
-            .color(pal::muted()),
+        mark,
+        text(name).size(15).font(SEMIBOLD).shaping(Shaping::Advanced),
+        text(people).size(13).color(pal::muted()),
         space::horizontal(),
         button(text(t("Back to the chat", "Torna alla chat")).size(13))
             .padding([7, 12])

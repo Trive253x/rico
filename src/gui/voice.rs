@@ -634,7 +634,7 @@ pub fn hang_up_button<'a>(size: f32) -> Element<'a, Message> {
     control_button(
         &icons::HANG_UP,
         Control::Leave,
-        t("Leave the voice channel", "Esci dal canale vocale").into(),
+        t("Leave the call", "Esci dalla chiamata").into(),
         Some(Message::LeaveVoice),
         size,
     )

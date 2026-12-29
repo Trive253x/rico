@@ -2736,3 +2736,45 @@ fn the_call_of_a_conversation_is_asked_once() {
         .count();
     assert_eq!(asked, 1);
 }
+
+#[test]
+fn an_incoming_call_rings_until_it_is_answered_or_declined() {
+    use private_calls::CallMsg;
+    let mut gui = demo();
+    assert!(!gui.rings() && gui.incoming_calls().is_none());
+    gui.demo_incoming("5001");
+    assert!(gui.rings() && gui.incoming_calls().is_some());
+    // Turned off, or not to be disturbed: silent, but it still shows.
+    let _ = gui.update(Message::Setting(settings::Change::CallRing(false)));
+    assert!(!gui.rings() && gui.incoming_calls().is_some());
+    let _ = gui.update(Message::Setting(settings::Change::CallRing(true)));
+    let _ = gui.update(Message::Call(CallMsg::Decline("5001".into())));
+    assert!(!gui.rings() && gui.incoming_calls().is_none() && gui.voice.is_none());
+    // Declined, but the call goes on: the bar in the chat lets us in.
+    let _ = gui.open_channel("5001".into());
+    assert!(gui.store.has_call("5001"));
+    let _ = gui.view();
+    let _ = gui.update(Message::Call(CallMsg::Answer("5001".into())));
+    assert!(gui.voice.is_some() && gui.call_shown());
+    let _ = gui.view();
+    let _ = gui.update(Message::LeaveVoice);
+    assert!(!gui.store.has_call("5001"));
+}
+
+#[test]
+fn calling_in_the_demo_rings_then_they_answer() {
+    use private_calls::CallMsg;
+    let mut gui = demo();
+    // The group: both ring.
+    let _ = gui.update(Message::Call(CallMsg::Start("5002".into())));
+    assert_eq!(gui.store.rung_people("5002").len(), 2);
+    assert!(gui.voice.is_some() && !gui.rings());
+    let _ = gui.view();
+    let _ = gui.update(Message::Call(CallMsg::DemoAnswered("5002".into())));
+    assert!(gui.store.rung_people("5002").is_empty());
+    assert_eq!(gui.store.voice_members("5002").len(), 2);
+    // An answer after hanging up brings nobody back.
+    let _ = gui.update(Message::LeaveVoice);
+    let _ = gui.update(Message::Call(CallMsg::DemoAnswered("5002".into())));
+    assert!(!gui.store.has_call("5002") && gui.store.voice_members("5002").is_empty());
+}

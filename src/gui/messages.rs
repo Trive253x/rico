@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// In the demo, this message in a private conversation makes them call us.
+const DEMO_CALL: &str = "/call";
+
 impl Gui {
     /// Tells Discord the channel is read up to its newest message, as the
     /// official client does when a channel is looked at (so the other
@@ -62,12 +65,9 @@ impl Gui {
             return;
         }
         let looking = self.focused && self.store.current.as_deref() == Some(m.channel_id.as_str());
-        let dnd = self
-            .store
-            .my_status
-            .as_ref()
-            .is_some_and(|s| s.presence() == crate::discord::folders::Presence::DoNotDisturb);
-        if looking || dnd || !self.store.should_notify(m) {
+        // (A call says it by itself, see `private_calls.rs`.)
+        let call = m.kind == crate::discord::models::CALL;
+        if looking || call || self.do_not_disturb() || !self.store.should_notify(m) {
             return;
         }
         let now = std::time::Instant::now();
@@ -108,6 +108,7 @@ impl Gui {
             channel_id: m.channel_id.clone(),
             title,
             body,
+            silent: false,
         });
     }
 
@@ -514,6 +515,9 @@ impl Gui {
                 })
                 .collect();
             self.store.insert_message(msg);
+            if out.content.trim() == DEMO_CALL {
+                self.demo_incoming(&channel_id);
+            }
             return Task::batch([latest, bottom, self.request_previews()]);
         }
         let Some(client) = self.rest.clone() else {

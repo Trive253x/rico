@@ -323,6 +323,13 @@ impl Gui {
                     } else if unread {
                         line = line.push(space::horizontal()).push(dot(pal::accent(), 6.0));
                     }
+                    if self.store.has_call(&id) {
+                        line = line.push(space::horizontal()).push(icons::icon(
+                            &icons::PHONE,
+                            14.0,
+                            pal::green(),
+                        ));
+                    }
                     let in_voice = self.voice.as_ref().is_some_and(|v| v.channel_id == id);
                     let press = if selectable {
                         Some(Message::OpenChannel(id.clone()))

@@ -1245,6 +1245,9 @@ impl Store {
         if let Some(e) = u.embeds {
             m.embeds = e;
         }
+        if u.call.is_some() {
+            m.call = u.call;
+        }
     }
 
     pub fn delete_message(&mut self, d: &MessageDelete) {

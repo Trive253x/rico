@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::Store;
-use crate::discord::models::{CallDelete, CallUpdate};
+use crate::discord::models::CallUpdate;
 use crate::i18n::t;
 
 /// Conversation → who is being rung.
@@ -31,14 +31,14 @@ impl Store {
     }
 
     /// The call is over: nobody is in it nor rung anymore.
-    pub fn end_call(&mut self, c: &CallDelete) {
-        if self.calls.remove(&c.channel_id).is_none() {
+    pub fn end_call(&mut self, channel_id: &str) {
+        if self.calls.remove(channel_id).is_none() {
             return;
         }
         let gone: Vec<String> = self
             .voice
             .iter()
-            .filter(|(_, (g, channel))| g.is_none() && *channel == c.channel_id)
+            .filter(|(_, (g, channel))| g.is_none() && channel == channel_id)
             .map(|(user, _)| user.clone())
             .collect();
         for user in gone {
@@ -52,6 +52,16 @@ impl Store {
         if let (Some(me), Some(ringing)) = (self.me.as_ref(), self.calls.get_mut(channel_id)) {
             ringing.remove(&me.id);
         }
+    }
+
+    /// The others of a conversation: (id, name).
+    pub fn dm_people(&self, channel_id: &str) -> Vec<(String, String)> {
+        let Some(c) = self.dms.iter().find(|c| c.id == channel_id) else {
+            return Vec::new();
+        };
+        let ids = c.recipients.iter().map(|u| &u.id).chain(&c.recipient_ids);
+        ids.filter_map(|id| Some((id.clone(), self.users.get(id)?.display_name().to_string())))
+            .collect()
     }
 
     /// A call is on in the conversation.
@@ -79,6 +89,28 @@ impl Store {
             .get(channel_id)
             .cloned()
             .unwrap_or_else(|| t("voice channel", "canale vocale").into())
+    }
+
+    /// Who is being rung and is not in the call yet, sorted by name:
+    /// (id, name).
+    pub fn rung_people(&self, channel_id: &str) -> Vec<(String, String)> {
+        let Some(ringing) = self.calls.get(channel_id) else {
+            return Vec::new();
+        };
+        let inside = |u: &str| self.voice.get(u).is_some_and(|(_, c)| c == channel_id);
+        let mut people: Vec<(String, String)> = ringing
+            .iter()
+            .filter(|u| !inside(u))
+            .map(|u| {
+                let name = self.users.get(u).map_or_else(
+                    || t("user", "utente").to_string(),
+                    |user| user.display_name().to_string(),
+                );
+                (u.clone(), name)
+            })
+            .collect();
+        people.sort_by_key(|(_, name)| name.to_lowercase());
+        people
     }
 
     /// The conversations we are being called from, in a stable order.
@@ -118,9 +150,7 @@ mod tests {
         assert_eq!(s.voice_members("5001").len(), 1);
         s.stop_ringing_us("5001");
         assert!(s.incoming_calls().is_empty() && s.has_call("5001"));
-        s.end_call(&CallDelete {
-            channel_id: "5001".into(),
-        });
+        s.end_call("5001");
         assert!(!s.has_call("5001") && s.voice_members("5001").is_empty());
     }
 
@@ -135,9 +165,7 @@ mod tests {
         assert!(s.incoming_calls().is_empty());
         assert_eq!(s.voice["903"].1, "1023");
         // Not a call we knew: nobody is taken out of a server's channel.
-        s.end_call(&CallDelete {
-            channel_id: "1021".into(),
-        });
+        s.end_call("1021");
         assert_eq!(s.voice_members("1021").len(), 2);
     }
 

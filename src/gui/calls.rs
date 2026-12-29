@@ -741,6 +741,7 @@ impl Gui {
             if let Some(me) = self.store.me_id().map(str::to_string) {
                 self.store.voice.remove(&me);
             }
+            self.store.end_call(&v.channel_id);
         } else if let Some(link) = &self.gateway_link {
             link.voice_state(v.guild_id, None);
         }

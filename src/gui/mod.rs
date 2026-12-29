@@ -1768,7 +1768,7 @@ impl Gui {
                 return self.request_small_images();
             }
             GatewayEvent::CallCreate(c) | GatewayEvent::CallUpdate(c) => return self.on_call(&c),
-            GatewayEvent::CallDelete(c) => self.store.end_call(&c),
+            GatewayEvent::CallDelete(c) => self.store.end_call(&c.channel_id),
             GatewayEvent::StreamCreate(c) if self.golive.as_ref().is_some_and(|g| g.key == c.stream_key) => {
                 if let Some(g) = self.golive.as_mut() {
                     g.rtc_server_id = Some(c.rtc_server_id);
@@ -2182,6 +2182,11 @@ impl Gui {
                 self.updates_on() && matches!(self.update.phase, updates::Phase::Idle),
                 &self.dpdfnet_download,
             ));
+        }
+        if self.screen == Screen::Main {
+            if let Some(calls) = self.incoming_calls() {
+                layers = layers.push(calls);
+            }
         }
         layers.into()
     }

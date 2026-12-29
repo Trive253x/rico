@@ -23,6 +23,8 @@ pub struct Toast {
     pub title: String,
     /// The message text (or what it carries), shortened.
     pub body: String,
+    /// Without Windows' sound (a call has its own).
+    pub silent: bool,
 }
 
 /// Longest text in a notification (characters).
@@ -138,7 +140,7 @@ mod windows {
                 let shown = tauri_winrt_notification::Toast::new(id)
                     .title(&toast.title)
                     .text1(&toast.body)
-                    .sound(Some(tauri_winrt_notification::Sound::Default))
+                    .sound((!toast.silent).then_some(tauri_winrt_notification::Sound::Default))
                     .on_activated(move |_| {
                         if let Ok(slot) = CLICKS.lock() {
                             if let Some(tx) = slot.as_ref() {

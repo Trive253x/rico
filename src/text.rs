@@ -88,6 +88,37 @@ pub fn render_content(s: &str, ctx: &Ctx) -> String {
         .collect()
 }
 
+/// What a message about a call says, and whether we missed it.
+pub fn call_note(m: &crate::discord::models::Message, me: Option<&str>) -> (String, bool) {
+    let name = m.author.display_name();
+    let call = m.call.as_ref();
+    let ended = call.and_then(|c| c.ended_timestamp.as_deref()).and_then(parse_ts);
+    let Some(ended) = ended else {
+        return (
+            tf!("{name} started a call.", "{name} ha avviato una chiamata."),
+            false,
+        );
+    };
+    let was_there = me == Some(m.author.id.as_str())
+        || call.is_some_and(|c| c.participants.iter().any(|p| Some(p.as_str()) == me));
+    if !was_there {
+        return (tf!("Missed call from {name}", "Chiamata persa da {name}"), true);
+    }
+    let minutes = parse_ts(&m.timestamp).map_or(0, |start| (ended - start).num_minutes().max(0));
+    let length = match (minutes / 60, minutes % 60) {
+        (0, 0) => crate::i18n::t("less than a minute", "meno di un minuto").to_string(),
+        (0, m) => format!("{m} min"),
+        (h, m) => format!("{h} h {m} min"),
+    };
+    (
+        tf!(
+            "{name} started a call: {length}.",
+            "{name} ha avviato una chiamata: {length}."
+        ),
+        false,
+    )
+}
+
 /// Most spoilers counted in a message: beyond them `||` stays as text.
 pub const MAX_SPOILERS: usize = 200;
 
@@ -557,5 +588,29 @@ mod tests {
         assert_eq!(initials("Rust Italia"), "RI");
         assert_eq!(initials("Homelab & Networking"), "HN");
         assert_eq!(initials("  "), "?");
+    }
+
+    #[test]
+    fn calls_in_the_history() {
+        let call = |author: &str, people: &[&str], end: Option<&str>| {
+            let m: crate::discord::models::Message = serde_json::from_value(serde_json::json!({
+                "id": "1", "channel_id": "2", "type": 3, "timestamp": "2026-12-29T10:00:00+00:00",
+                "author": {"id": author, "username": "ada"},
+                "call": {"participants": people, "ended_timestamp": end}
+            }))
+            .unwrap();
+            call_note(&m, Some("900"))
+        };
+        let end = Some("2026-12-29T11:05:30+00:00");
+        assert_eq!(call("1", &["1"], end), ("Missed call from ada".into(), true));
+        assert_eq!(call("1", &["1", "900"], end).0, "ada started a call: 1 h 5 min.");
+        // Ours, that nobody answered, is not a missed one; nor one still on.
+        assert!(!call("900", &["900"], Some("2026-12-29T10:00:20+00:00")).1);
+        assert_eq!(call("1", &["1"], None), ("ada started a call.".into(), false));
+        // An end before the start, or unreadable.
+        assert!(call("900", &[], Some("2020-01-01T00:00:00+00:00"))
+            .0
+            .contains("less than a minute"));
+        assert_eq!(call("1", &[], Some("soon")).0, "ada started a call.");
     }
 }

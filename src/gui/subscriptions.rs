@@ -229,6 +229,14 @@ impl Gui {
         if self.viewer.is_some() {
             subs.push(on_escape!(Message::CloseViewer));
         }
+        // The ringtone, for as long as someone is calling us.
+        if self.rings() {
+            let audio = &self.settings.audio;
+            subs.push(keyed(
+                "ringtone",
+                ringtone(audio.output_device.clone(), audio.output_volume),
+            ));
+        }
         // Voice connection: in the demo towards the local fake server.
         if let Some(v) = self.voice.as_ref().filter(|v| v.is_live()) {
             if v.demo {
@@ -236,6 +244,7 @@ impl Gui {
                     .store
                     .voice_members(&v.channel_id)
                     .into_iter()
+                    .chain(self.store.rung_people(&v.channel_id))
                     .map(|(id, _)| id)
                     .filter(|id| Some(id.as_str()) != self.store.me_id())
                     .collect();
@@ -345,6 +354,14 @@ pub(super) fn gateway_stream(token: String) -> impl Stream<Item = Message> {
             }
         };
         tokio::join!(worker, forward);
+    })
+}
+
+/// The ringtone: dropped with the subscription, it stops.
+fn ringtone(device: Option<String>, volume: f32) -> impl Stream<Item = Message> {
+    iced::stream::channel(1, move |_: Output| async move {
+        let _ringing = crate::audio::ring::Ringtone::start(device, volume);
+        std::future::pending::<()>().await;
     })
 }
 
