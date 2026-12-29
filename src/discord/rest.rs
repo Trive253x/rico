@@ -354,7 +354,7 @@ impl Rest {
     /// when the user opens it.
     pub async fn stream_preview(
         &self,
-        guild_id: &str,
+        guild_id: Option<&str>,
         channel_id: &str,
         user_id: &str,
     ) -> Result<Option<String>> {
@@ -558,6 +558,40 @@ impl Rest {
         }
         let body = json!({ "recipients": [user_id] });
         self.call(Method::POST, "/users/@me/channels", Some(&body)).await
+    }
+
+    /// We can make the phones of a private conversation ring (Discord may not
+    /// allow it, e.g. with someone who is not a friend).
+    pub async fn can_ring(&self, channel_id: &str) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Eligibility {
+            #[serde(default)]
+            ringable: bool,
+        }
+        let path = call_path(channel_id, "")?;
+        let e: Eligibility = self.call(Method::GET, &path, None).await?;
+        Ok(e.ringable)
+    }
+
+    /// Rings the others of a private conversation: the call must be on
+    /// already. Only for a call the user started with a click.
+    pub async fn ring(&self, channel_id: &str) -> Result<()> {
+        let body = json!({ "recipients": null });
+        self.call::<Value>(Method::POST, &call_path(channel_id, "/ring")?, Some(&body))
+            .await
+            .map(drop)
+    }
+
+    /// Stops our own ringing: the call is declined.
+    pub async fn stop_ringing(&self, channel_id: &str) -> Result<()> {
+        let body = json!({});
+        self.call::<Value>(
+            Method::POST,
+            &call_path(channel_id, "/stop-ringing")?,
+            Some(&body),
+        )
+        .await
+        .map(drop)
     }
 
     /// Sends a friend request by username (only on a click of the user).
@@ -924,6 +958,14 @@ impl SearchQuery {
         }
         Ok(path)
     }
+}
+
+/// Address of the call of a private conversation.
+fn call_path(channel_id: &str, what: &str) -> Result<String> {
+    if !crate::media::valid_id(channel_id) {
+        bail!("invalid id");
+    }
+    Ok(format!("/channels/{channel_id}/call{what}"))
 }
 
 fn pins_path(channel_id: &str, before: Option<&str>) -> Result<String> {

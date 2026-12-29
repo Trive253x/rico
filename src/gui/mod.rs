@@ -33,6 +33,7 @@ mod picker;
 mod pins;
 mod preferences;
 mod presence;
+mod private_calls;
 mod profile;
 mod ptt;
 mod reveal;
@@ -594,6 +595,8 @@ pub enum Message {
     GatewayLink(GatewayHandle),
     /// Click on a voice channel.
     JoinVoice(String),
+    /// Calls between people, without a server (`private_calls.rs`).
+    Call(private_calls::CallMsg),
     LeaveVoice,
     ToggleMicrophone,
     /// Switches the interface language (English ↔ Italian) and saves it.
@@ -855,6 +858,10 @@ pub struct Gui {
     gateway_link: Option<GatewayHandle>,
     voice: Option<voice::VoiceUi>,
     voice_attempt: u64,
+    /// The private call we are starting: its people ring once it is on.
+    calling: Option<private_calls::Calling>,
+    /// The conversations whose call we asked about in this session.
+    calls_asked: std::collections::HashSet<String>,
     /// `session_id` from our last own voice state: Discord does not send it
     /// again when we ask for the channel we are already in.
     voice_session: Option<String>,
@@ -995,6 +1002,8 @@ impl Gui {
             gateway_link: None,
             voice: None,
             voice_attempt: 0,
+            calling: None,
+            calls_asked: std::collections::HashSet::new(),
             voice_session: None,
             profile: None,
             role_view: None,
@@ -1483,6 +1492,7 @@ impl Gui {
             | Message::GifSearch(..)
             | Message::GifResults { .. }
             | Message::PickGif(..)) => return self.handle_images(m),
+            Message::Call(m) => return self.private_call(m),
             m @ (Message::JoinVoice(..)
             | Message::OpenCall
             | Message::CloseCall
@@ -1673,6 +1683,7 @@ impl Gui {
                 // the status sent again once the settings arrive.
                 self.member_list_sub = None;
                 self.sent_presence = None;
+                self.calls_asked.clear();
                 let reload = self.store.apply_ready(*r);
                 tracing::debug!("permissions: {} channels hidden", self.store.hidden_channels());
                 if self.guild.is_some_and(|g| g >= self.store.guilds.len()) {
@@ -1756,6 +1767,8 @@ impl Gui {
                 self.on_voice_state(v);
                 return self.request_small_images();
             }
+            GatewayEvent::CallCreate(c) | GatewayEvent::CallUpdate(c) => return self.on_call(&c),
+            GatewayEvent::CallDelete(c) => self.store.end_call(&c),
             GatewayEvent::StreamCreate(c) if self.golive.as_ref().is_some_and(|g| g.key == c.stream_key) => {
                 if let Some(g) = self.golive.as_mut() {
                     g.rtc_server_id = Some(c.rtc_server_id);
@@ -1806,11 +1819,9 @@ impl Gui {
                 }
             }
             GatewayEvent::VoiceServer(u) => {
-                if let Some(v) = self
-                    .voice
-                    .as_mut()
-                    .filter(|v| u.guild_id.as_deref() == Some(v.guild_id.as_str()))
-                {
+                if let Some(v) = self.voice.as_mut().filter(|v| {
+                    u.guild_id == v.guild_id && u.channel_id.as_ref().is_none_or(|c| *c == v.channel_id)
+                }) {
                     // Without an endpoint Discord is still choosing the server: it will come.
                     if let Some(endpoint) = u.endpoint {
                         v.server = Some((endpoint, u.token));
@@ -1976,6 +1987,7 @@ impl Gui {
             self.mention = None;
             self.chosen.clear();
         }
+        self.ask_about_call(&id);
         let needs_history = self.store.open(&id);
         let ack = self.ack(id.clone());
         let mut tasks = vec![

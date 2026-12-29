@@ -22,11 +22,11 @@ use tokio_tungstenite::{
 use tracing::{debug, info, warn};
 
 use super::models::{
-    Channel, Guild, GuildDelete, GuildEmojisUpdate, GuildMemberUpdate, GuildMembersChunk,
-    GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck, MessageDelete,
-    MessageDeleteBulk, MessageUpdate, PresenceUpdate, ReactionEvent, Ready, Relationship, StreamCreate,
-    StreamDelete, StreamServerUpdate, ThreadList, ThreadMember, ThreadMembersUpdate, TypingStart,
-    VoiceServerUpdate, VoiceState,
+    CallDelete, CallUpdate, Channel, Guild, GuildDelete, GuildEmojisUpdate, GuildMemberUpdate,
+    GuildMembersChunk, GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck,
+    MessageDelete, MessageDeleteBulk, MessageUpdate, PresenceUpdate, ReactionEvent, Ready, Relationship,
+    StreamCreate, StreamDelete, StreamServerUpdate, ThreadList, ThreadMember, ThreadMembersUpdate,
+    TypingStart, VoiceServerUpdate, VoiceState,
 };
 use super::{send_json, tick_opt, zlib::ZlibStream};
 
@@ -73,6 +73,11 @@ pub enum GatewayEvent {
     ReactionRemove(ReactionEvent),
     VoiceState(VoiceState),
     VoiceServer(VoiceServerUpdate),
+    /// A call started in a private conversation, or we asked about it.
+    CallCreate(Box<CallUpdate>),
+    /// Someone else is (no longer) being rung.
+    CallUpdate(Box<CallUpdate>),
+    CallDelete(CallDelete),
     /// A stream we asked to watch: its voice server ID.
     StreamCreate(StreamCreate),
     /// Where to connect to watch it.
@@ -119,9 +124,15 @@ pub enum GatewayCommand {
     WatchStream { stream_key: String },
     /// Op 19: stop watching (or end our own stream).
     StopStream { stream_key: String },
-    /// Op 18: start our own Go Live stream in a server's voice channel (we
-    /// must be in it).
-    StartStream { guild_id: String, channel_id: String },
+    /// Op 18: start our own Go Live stream in a server's voice channel, or
+    /// in a private call without `guild_id` (we must be in it).
+    StartStream {
+        guild_id: Option<String>,
+        channel_id: String,
+    },
+    /// Op 13: the call of a private conversation, if one was on before we
+    /// connected (it comes back as `CALL_CREATE`).
+    CallConnect { channel_id: String },
     /// Op 22: our stream is (not) paused.
     PauseStream { stream_key: String, paused: bool },
     /// Op 37: the member list of a channel (the first `pages` pages), as
@@ -169,8 +180,12 @@ impl GatewayHandle {
         let _ = self.0.send(GatewayCommand::StopStream { stream_key });
     }
 
-    pub fn start_stream(&self, guild_id: String, channel_id: String) {
+    pub fn start_stream(&self, guild_id: Option<String>, channel_id: String) {
         let _ = self.0.send(GatewayCommand::StartStream { guild_id, channel_id });
+    }
+
+    pub fn call_connect(&self, channel_id: String) {
+        let _ = self.0.send(GatewayCommand::CallConnect { channel_id });
     }
 
     pub fn pause_stream(&self, stream_key: String, paused: bool) {
@@ -239,8 +254,9 @@ fn command_payload(cmd: &GatewayCommand) -> serde_json::Value {
         GatewayCommand::WatchStream { stream_key } => json!({"op": 20, "d": {"stream_key": stream_key}}),
         GatewayCommand::StopStream { stream_key } => json!({"op": 19, "d": {"stream_key": stream_key}}),
         GatewayCommand::StartStream { guild_id, channel_id } => json!({"op": 18, "d": {
-            "type": "guild", "guild_id": guild_id, "channel_id": channel_id, "preferred_region": null,
+            "type": if guild_id.is_some() { "guild" } else { "call" }, "guild_id": guild_id, "channel_id": channel_id, "preferred_region": null,
         }}),
+        GatewayCommand::CallConnect { channel_id } => json!({"op": 13, "d": {"channel_id": channel_id}}),
         GatewayCommand::PauseStream { stream_key, paused } => {
             json!({"op": 22, "d": {"stream_key": stream_key, "paused": paused}})
         }
@@ -673,6 +689,18 @@ fn dispatch<E: From<GatewayEvent>>(
             Some(v) => GatewayEvent::VoiceServer(v),
             None => return Ok(()),
         },
+        "CALL_CREATE" => match parse_event(name, d) {
+            Some(c) => GatewayEvent::CallCreate(Box::new(c)),
+            None => return Ok(()),
+        },
+        "CALL_UPDATE" => match parse_event(name, d) {
+            Some(c) => GatewayEvent::CallUpdate(Box::new(c)),
+            None => return Ok(()),
+        },
+        "CALL_DELETE" => match parse_event(name, d) {
+            Some(c) => GatewayEvent::CallDelete(c),
+            None => return Ok(()),
+        },
         "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => match parse_event(name, d) {
             Some(r) => GatewayEvent::RelationshipUpsert(Box::new(r)),
             None => return Ok(()),
@@ -809,13 +837,22 @@ mod tests {
         assert_eq!(p["d"]["activities"].as_array().map(Vec::len), Some(0));
 
         let p = command_payload(&GatewayCommand::StartStream {
-            guild_id: "100".into(),
+            guild_id: Some("100".into()),
             channel_id: "1021".into(),
         });
         assert_eq!(
             p,
             serde_json::json!({"op": 18, "d": {"type": "guild", "guild_id": "100", "channel_id": "1021", "preferred_region": null}})
         );
+        let p = command_payload(&GatewayCommand::StartStream {
+            guild_id: None,
+            channel_id: "5001".into(),
+        });
+        assert!(p["d"]["type"] == "call" && p["d"]["guild_id"].is_null());
+        let p = command_payload(&GatewayCommand::CallConnect {
+            channel_id: "5001".into(),
+        });
+        assert_eq!(p, serde_json::json!({"op": 13, "d": {"channel_id": "5001"}}));
         let p = command_payload(&GatewayCommand::PauseStream {
             stream_key: "guild:100:1021:900".into(),
             paused: false,

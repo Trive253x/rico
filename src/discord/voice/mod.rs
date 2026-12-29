@@ -129,7 +129,8 @@ pub struct VoiceServer {
     /// `ws://127.0.0.1:…` address (the local server of the demo).
     pub endpoint: String,
     pub token: String,
-    pub guild_id: String,
+    /// No server: a call in a private conversation.
+    pub guild_id: Option<String>,
     pub channel_id: String,
     pub session_id: String,
     pub user_id: String,
@@ -269,9 +270,13 @@ impl VoiceServer {
         Ok((user, channel))
     }
 
-    /// `server_id` for identify and resume: the server, or the stream's server.
+    /// `server_id` for identify and resume: the server, the stream's server,
+    /// or the conversation of a private call.
     fn server_id(&self) -> &str {
-        self.stream.as_deref().unwrap_or(&self.guild_id)
+        self.stream
+            .as_deref()
+            .or(self.guild_id.as_deref())
+            .unwrap_or(&self.channel_id)
     }
 }
 
@@ -2359,7 +2364,7 @@ mod tests {
         VoiceServer {
             endpoint: endpoint.to_string(),
             token: "fake-token".into(),
-            guild_id: "100".into(),
+            guild_id: Some("100".into()),
             channel_id: mock::CHANNEL_ID.to_string(),
             session_id: "session".into(),
             user_id: "900".into(),

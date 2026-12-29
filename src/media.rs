@@ -505,11 +505,15 @@ pub fn channel_icon_url(channel_id: &str, hash: Option<&str>, size: u32) -> Opti
     Some(cdn_png(&format!("channel-icons/{channel_id}/{hash}"), size))
 }
 
-/// Key of a Go Live stream, `guild:{server}:{channel}:{user}`; `None` if an
-/// ID is not numeric (IDs from the network never end up in an address as-is).
-pub fn stream_key(guild_id: &str, channel_id: &str, user_id: &str) -> Option<String> {
-    (valid_id(guild_id) && valid_id(channel_id) && valid_id(user_id))
-        .then(|| format!("guild:{guild_id}:{channel_id}:{user_id}"))
+/// Key of a Go Live stream: `guild:{server}:{channel}:{user}`, or
+/// `call:{channel}:{user}` in a private call. `None` if an ID is not numeric
+/// (IDs from the network never end up in an address as-is).
+pub fn stream_key(guild_id: Option<&str>, channel_id: &str, user_id: &str) -> Option<String> {
+    let valid = guild_id.is_none_or(valid_id) && valid_id(channel_id) && valid_id(user_id);
+    valid.then(|| match guild_id {
+        Some(guild) => format!("guild:{guild}:{channel_id}:{user_id}"),
+        None => format!("call:{channel_id}:{user_id}"),
+    })
 }
 
 /// The address of a stream preview, as Discord returns it, is accepted only
@@ -1185,9 +1189,10 @@ mod tests {
 
     #[test]
     fn stream_keys_and_preview_addresses() {
-        assert_eq!(stream_key("1", "2", "3").as_deref(), Some("guild:1:2:3"));
-        assert!(stream_key("1", "2/../x", "3").is_none());
-        assert!(stream_key("", "2", "3").is_none());
+        assert_eq!(stream_key(Some("1"), "2", "3").as_deref(), Some("guild:1:2:3"));
+        assert_eq!(stream_key(None, "2", "3").as_deref(), Some("call:2:3"));
+        assert!(stream_key(Some("1"), "2/../x", "3").is_none());
+        assert!(stream_key(Some(""), "2", "3").is_none());
         assert!(is_stream_preview_url(
             "https://cdn.discordapp.com/streams/guild:1:2:3/abc123"
         ));

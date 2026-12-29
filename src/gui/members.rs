@@ -150,10 +150,12 @@ impl<'a> Ctx<'a> {
     /// The person's Go Live, if they are streaming in this server.
     fn stream(&self, user_id: &str) -> Option<stream::StreamRef> {
         let (guild, channel) = self.store.voice.get(user_id)?;
-        (guild == self.guild_id && self.store.streaming.contains(user_id)).then(|| stream::StreamRef {
-            guild_id: guild.clone(),
-            channel_id: channel.clone(),
-            user_id: user_id.to_string(),
+        (guild.as_deref() == Some(self.guild_id) && self.store.streaming.contains(user_id)).then(|| {
+            stream::StreamRef {
+                guild_id: guild.clone(),
+                channel_id: channel.clone(),
+                user_id: user_id.to_string(),
+            }
         })
     }
 
@@ -450,7 +452,7 @@ fn by_activity<'a>(ctx: &Ctx<'a>, list: &'a MemberList) -> Column<'a, Message> {
     // Who is in a voice channel of this server, by channel.
     let mut channels: Vec<(&str, Vec<&str>)> = Vec::new();
     for (user, (guild, channel)) in &store.voice {
-        if guild != ctx.guild_id {
+        if guild.as_deref() != Some(ctx.guild_id) {
             continue;
         }
         match channels.iter_mut().find(|(c, _)| c == channel) {

@@ -974,6 +974,9 @@ impl App {
             GatewayEvent::MessageAck(a) => self.store.apply_ack(&a),
             GatewayEvent::GuildNotify(g) => self.store.set_notify_settings(*g),
             GatewayEvent::VoiceServer(_)
+            | GatewayEvent::CallCreate(_)
+            | GatewayEvent::CallUpdate(_)
+            | GatewayEvent::CallDelete(_)
             | GatewayEvent::StreamCreate(_)
             | GatewayEvent::StreamServer(_)
             | GatewayEvent::StreamDelete(_)

@@ -76,7 +76,7 @@ const OTHER_PREVIEW: (f32, f32) = (192.0, 108.0);
 /// its people.
 pub fn other_streams(w: &WatchUi, store: &Store) -> Vec<StreamRef> {
     let s = &w.stream;
-    super::call::channel_streams(store, &s.guild_id, &s.channel_id)
+    super::call::channel_streams(store, s.guild_id.as_deref(), &s.channel_id)
         .into_iter()
         .filter(|o| o.user_id != s.user_id)
         .collect()
@@ -510,14 +510,6 @@ pub fn stage<'a>(
     container(stage).width(Length::Fill).height(Length::Fill).into()
 }
 
-fn channel_name(w: &WatchUi, store: &Store) -> String {
-    store
-        .channel_names
-        .get(&w.stream.channel_id)
-        .cloned()
-        .unwrap_or_default()
-}
-
 /// Why the stream ended, over its last picture, until it closes by itself
 /// (window, mini player and side-by-side tiles alike).
 pub fn ended_notice<'a>(w: &WatchUi, size: u32) -> Option<Element<'a, Message>> {
@@ -587,7 +579,7 @@ fn who_card<'a>(
     let s = &w.stream;
     let name = w.stream.streamer_name(store);
     let image = store
-        .avatar_url(Some(&s.guild_id), &s.user_id, super::AVATAR_PX)
+        .avatar_url(s.guild_id.as_deref(), &s.user_id, super::AVATAR_PX)
         .and_then(|a| images.get(&a));
     container(
         row![
@@ -599,10 +591,14 @@ fn who_card<'a>(
                 ]
                 .spacing(8)
                 .align_y(Vertical::Center),
-                text(tf!("in 🔊 {}", "in 🔊 {}", channel_name(w, store)))
-                    .size(12)
-                    .color(pal::muted())
-                    .shaping(Shaping::Advanced),
+                text(tf!(
+                    "in 🔊 {}",
+                    "in 🔊 {}",
+                    store.voice_place(&w.stream.channel_id)
+                ))
+                .size(12)
+                .color(pal::muted())
+                .shaping(Shaping::Advanced),
             ]
             .spacing(2),
         ]
@@ -626,7 +622,7 @@ fn channel_card<'a>(
     let mut faces = row![].spacing(-6.0_f32);
     for (user_id, name) in people.iter().take(5) {
         let image = store
-            .avatar_url(Some(&s.guild_id), user_id, super::AVATAR_PX)
+            .avatar_url(s.guild_id.as_deref(), user_id, super::AVATAR_PX)
             .and_then(|a| images.get(&a));
         faces = faces.push(avatar_with(name, user_id, 24.0, image));
     }
@@ -787,7 +783,7 @@ pub fn mini_view<'a>(
             .font(SEMIBOLD)
             .shaping(Shaping::Advanced)
             .wrapping(text::Wrapping::None),
-        text(tf!("in {}", "in {}", channel_name(w, store)))
+        text(tf!("in {}", "in {}", store.voice_place(&w.stream.channel_id)))
             .size(12)
             .color(pal::muted())
             .shaping(Shaping::Advanced)
@@ -1329,7 +1325,7 @@ mod watching_tests {
     fn watch_of(user: &str) -> WatchUi {
         WatchUi::new(
             StreamRef {
-                guild_id: "1".into(),
+                guild_id: Some("1".into()),
                 channel_id: "2".into(),
                 user_id: user.into(),
             },
@@ -1399,7 +1395,7 @@ mod watching_tests {
         // tiles: it acts on its own stream, and while the whole call's sound
         // is off it shows off and does nothing.
         let mut w = watch_of("a");
-        let mut voice = VoiceUi::new("1".into(), "2".into(), true, 0);
+        let mut voice = VoiceUi::new(Some("1".into()), "2".into(), true, 0);
         let (_, kind, _, press) = sound_control(&w, Some(&voice));
         assert_eq!(kind, Control::On);
         assert!(matches!(press, Some(Message::ToggleStreamSound(u)) if u == "a"));

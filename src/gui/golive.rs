@@ -41,7 +41,7 @@ pub enum Status {
 }
 
 pub struct GoLiveUi {
-    pub guild_id: String,
+    pub guild_id: Option<String>,
     pub channel_id: String,
     /// `guild:{server}:{channel}:{us}`.
     pub key: String,

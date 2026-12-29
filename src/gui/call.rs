@@ -108,14 +108,14 @@ impl Cameras {
 }
 
 /// The streams of a voice channel, in the order of its people.
-pub fn channel_streams(store: &Store, guild_id: &str, channel_id: &str) -> Vec<StreamRef> {
+pub fn channel_streams(store: &Store, guild_id: Option<&str>, channel_id: &str) -> Vec<StreamRef> {
     streams_of(store, guild_id, channel_id, &store.voice_members(channel_id))
 }
 
 /// The streams among `people` (a channel's, from [`Store::voice_members`]).
 fn streams_of(
     store: &Store,
-    guild_id: &str,
+    guild_id: Option<&str>,
     channel_id: &str,
     people: &[(String, String)],
 ) -> Vec<StreamRef> {
@@ -123,7 +123,7 @@ fn streams_of(
         .iter()
         .filter(|(user, _)| store.streaming.contains(user))
         .map(|(user_id, _)| StreamRef {
-            guild_id: guild_id.to_string(),
+            guild_id: guild_id.map(str::to_string),
             channel_id: channel_id.to_string(),
             user_id: user_id.clone(),
         })
@@ -153,7 +153,7 @@ pub fn view<'a>(c: Context<'a>, stage: Option<Element<'a, Message>>, people: boo
     let v = c.voice;
     // Built once per view: the people (sorted by name) and their streams.
     let members = c.store.voice_members(&v.channel_id);
-    let streams = streams_of(c.store, &v.guild_id, &v.channel_id, &members);
+    let streams = streams_of(c.store, v.guild_id.as_deref(), &v.channel_id, &members);
     let count = members.len();
     // A stream on black; the tiles on the window's background.
     let background = if stage.is_some() {
@@ -237,7 +237,7 @@ fn tiles_of(
 /// Someone's picture, and how big it is in their tile.
 fn picture<'a>(c: Context<'a>, user_id: &str) -> Option<&'a Preview> {
     c.store
-        .avatar_url(Some(&c.voice.guild_id), user_id, super::AVATAR_PX)
+        .avatar_url(c.voice.guild_id.as_deref(), user_id, super::AVATAR_PX)
         .and_then(|a| c.images.get(&a))
 }
 
@@ -307,7 +307,7 @@ fn tile<'a>(c: Context<'a>, user_id: String, name: String, size: (f32, f32)) -> 
     let guild = v.guild_id.clone();
     super::context::RightClick::new(card, move |at| Message::OpenUserMenu {
         user_id: user_id.clone(),
-        guild_id: Some(guild.clone()),
+        guild_id: guild.clone(),
         at,
     })
     .into()
@@ -449,12 +449,7 @@ fn scrolled(content: Element<'_, Message>) -> Element<'_, Message> {
 /// and the call's controls.
 fn idle_stage<'a>(c: Context<'a>, count: usize, content: Element<'a, Message>) -> Element<'a, Message> {
     let v = c.voice;
-    let channel = c
-        .store
-        .channel_names
-        .get(&v.channel_id)
-        .cloned()
-        .unwrap_or_default();
+    let channel = c.store.voice_place(&v.channel_id);
     let header = row![
         text(format!("🔊 {channel}"))
             .size(15)

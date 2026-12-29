@@ -211,7 +211,10 @@ impl Gui {
         // The people next to the streams being watched (one channel).
         if let Some(w) = self.watching.current() {
             for (user, _) in self.store.voice_members(&w.stream.channel_id) {
-                if let Some(url) = self.store.avatar_url(Some(&w.stream.guild_id), &user, AVATAR_PX) {
+                if let Some(url) = self
+                    .store
+                    .avatar_url(w.stream.guild_id.as_deref(), &user, AVATAR_PX)
+                {
                     wanted.push(as_avatar(url));
                 }
             }
@@ -224,7 +227,7 @@ impl Gui {
         // Who is in the voice channels of the open server.
         if let Some(g) = &guild {
             for (user, (vg, _)) in &self.store.voice {
-                if vg == g {
+                if vg.as_ref() == Some(g) {
                     if let Some(url) = self.store.avatar_url(Some(g), user, AVATAR_PX) {
                         wanted.push(as_avatar(url));
                     }

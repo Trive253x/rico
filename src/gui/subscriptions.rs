@@ -443,7 +443,7 @@ pub(super) fn golive_stream(
 /// Demo: our stream goes to a local fake voice server, where a fake viewer
 /// end-to-end decrypts it (and asks for a keyframe, as viewers do).
 pub(super) fn golive_demo_stream(
-    guild_id: String,
+    guild_id: Option<String>,
     me: String,
     feed: voice_net::GoLiveFeed,
 ) -> impl Stream<Item = Message> {
@@ -495,7 +495,7 @@ pub(super) fn golive_demo_stream(
 /// Demo: local fake voice server, with the others in the channel talking in
 /// turn. The client is the same one used with Discord.
 pub(super) fn voice_demo_stream(
-    guild_id: String,
+    guild_id: Option<String>,
     channel_id: String,
     me: String,
     others: Vec<String>,

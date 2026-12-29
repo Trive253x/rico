@@ -362,6 +362,24 @@ pub struct VoiceMember {
     pub user: Option<User>,
 }
 
+/// `CALL_CREATE` and `CALL_UPDATE`: a call in a private conversation.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CallUpdate {
+    pub channel_id: String,
+    /// Who is being rung.
+    #[serde(default)]
+    pub ringing: Vec<String>,
+    /// Who is in it already (only in `CALL_CREATE`).
+    #[serde(default)]
+    pub voice_states: Vec<VoiceState>,
+}
+
+/// `CALL_DELETE`: the call is over (or its server is down).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CallDelete {
+    pub channel_id: String,
+}
+
 /// Assigned voice server (`VOICE_SERVER_UPDATE`). `endpoint` is `None`
 /// while Discord is still choosing the server.
 #[derive(Debug, Clone, Deserialize)]
@@ -369,6 +387,9 @@ pub struct VoiceServerUpdate {
     pub token: String,
     #[serde(default)]
     pub guild_id: Option<String>,
+    /// The private conversation, for its call (no server then).
+    #[serde(default)]
+    pub channel_id: Option<String>,
     #[serde(default)]
     pub endpoint: Option<String>,
 }

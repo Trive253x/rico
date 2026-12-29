@@ -756,7 +756,7 @@ fn stream_preview_from_the_live_badge() {
     assert!(gui.store.stream_key("903").is_none());
     let _ = gui.view();
     let s = stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     };
@@ -946,7 +946,7 @@ fn status_menu_in_the_demo() {
 fn watching_a_stream_in_the_demo() {
     let mut gui = demo();
     let s = stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     };
@@ -1031,7 +1031,7 @@ fn watching_a_stream_in_the_demo() {
     let _ = gui.view();
     // Leaving the channel also stops watching.
     let _ = gui.update(Message::OpenStreamPreview(stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     }));
@@ -1046,7 +1046,7 @@ fn watching_a_stream_in_the_demo() {
 fn hovering_someone_streaming_shows_the_small_preview() {
     let mut gui = demo();
     let s = stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     };
@@ -1088,7 +1088,7 @@ fn hovering_someone_streaming_shows_the_small_preview() {
 fn stream_window_people_and_full_screen() {
     let mut gui = demo();
     let s = stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     };
@@ -1135,7 +1135,7 @@ fn stream_window_people_and_full_screen() {
     // The mini player button, then the LIVE badge of the same stream.
     let _ = gui.update(Message::MinimizeStream);
     let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     }));
@@ -1168,7 +1168,7 @@ fn stream_window_people_and_full_screen() {
     let _ = gui.update(Message::WatchStreamOf(others[0].clone()));
     assert_eq!(gui.watching.len(), 1);
     let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     }));
@@ -1190,7 +1190,7 @@ fn stream_window_people_and_full_screen() {
     // one but all of them play (their sound included).
     let _ = gui.update(Message::JoinVoice("1021".into()));
     let _ = gui.update(Message::OpenStreamPreview(stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     }));
@@ -1202,7 +1202,7 @@ fn stream_window_people_and_full_screen() {
     assert!(gui.watching.is_empty(), "streams left playing out of sight");
     // Big, "Stop watching" stops only the one in focus.
     let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     }));
@@ -1221,7 +1221,7 @@ fn stream_window_people_and_full_screen() {
 fn stream_controls_hide_when_the_mouse_stays_still() {
     use std::time::{Duration, Instant};
     let s = stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     };
@@ -2246,7 +2246,7 @@ fn the_call_view_opens_with_the_channel_and_closes_with_the_chat() {
     assert!(!gui.call_shown());
     // Watching a stream shows the call; stopping stays in it.
     let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1021".into(),
         user_id: "901".into(),
     }));
@@ -2274,7 +2274,7 @@ fn a_stream_we_cannot_watch_does_not_open_the_call() {
     // The meeting room is locked for us: refused, and the chat stays.
     assert!(!gui.store.can_connect("1023"));
     let _ = gui.update(Message::WatchStreamOf(stream::StreamRef {
-        guild_id: "100".into(),
+        guild_id: Some("100".into()),
         channel_id: "1023".into(),
         user_id: "903".into(),
     }));
@@ -2636,4 +2636,103 @@ fn threads_in_the_demo() {
     // Direct messages have none; a hidden channel's cannot be opened.
     let _ = gui.update(Message::OpenThread("1005".into()));
     assert_eq!(gui.store.current.as_deref(), Some("1001"));
+}
+
+/// Not the demo: a gateway that records what would be sent, and no REST.
+fn offline() -> (
+    Gui,
+    tokio::sync::mpsc::UnboundedReceiver<crate::discord::gateway::GatewayCommand>,
+) {
+    let mut gui = demo();
+    gui.demo = false;
+    let (link, commands) = crate::discord::gateway::commands();
+    gui.gateway_link = Some(link);
+    (gui, commands)
+}
+
+fn call_event(ringing: &[&str], inside: &[&str]) -> Message {
+    let states: Vec<_> = inside
+        .iter()
+        .map(|u| serde_json::json!({"user_id": u, "channel_id": "5001"}))
+        .collect();
+    Message::Gateway(GatewayEvent::CallCreate(Box::new(
+        serde_json::from_value(serde_json::json!({
+            "channel_id": "5001", "ringing": ringing, "voice_states": states
+        }))
+        .unwrap(),
+    )))
+}
+
+#[test]
+fn a_private_call_is_answered_without_a_server() {
+    use private_calls::CallMsg;
+    let (mut gui, mut commands) = offline();
+    let _ = gui.update(call_event(&["900"], &["901"]));
+    assert_eq!(gui.store.incoming_calls(), ["5001"]);
+    // Being called does nothing by itself.
+    assert!(gui.voice.is_none() && commands.try_recv().is_err());
+    let _ = gui.update(Message::Call(CallMsg::Answer("5001".into())));
+    assert!(gui.store.incoming_calls().is_empty());
+    let v = gui.voice.as_ref().unwrap();
+    assert_eq!((v.guild_id.as_deref(), v.channel_id.as_str()), (None, "5001"));
+    assert!(format!("{:?}", commands.try_recv().unwrap())
+        .starts_with("VoiceState { guild_id: None, channel_id: Some(\"5001\")"));
+    // Only the server of this very conversation counts.
+    let server = |channel: &str| {
+        Message::Gateway(GatewayEvent::VoiceServer(
+            serde_json::from_value(serde_json::json!({
+                "token": "t", "guild_id": null, "channel_id": channel, "endpoint": "x.discord.media"
+            }))
+            .unwrap(),
+        ))
+    };
+    let _ = gui.update(server("5002"));
+    assert!(gui.voice.as_ref().unwrap().server.is_none());
+    let _ = gui.update(server("5001"));
+    assert!(gui.voice.as_ref().unwrap().server.is_some());
+}
+
+#[test]
+fn calling_waits_for_discords_answer() {
+    use private_calls::{CallMsg, Calling};
+    let (mut gui, mut commands) = offline();
+    let allowed = |ok| {
+        Message::Call(CallMsg::Allowed {
+            channel_id: "5001".into(),
+            result: Ok(ok),
+        })
+    };
+    // An answer nobody waits for: nothing.
+    let _ = gui.update(allowed(true));
+    assert!(gui.voice.is_none());
+    // Not allowed: said, and we do not go in.
+    gui.calling = Some(Calling::Asking("5001".into()));
+    let _ = gui.update(allowed(false));
+    assert!(gui.voice.is_none() && gui.calling.is_none() && gui.status.is_some());
+    // Allowed: we go in, and they ring when the call is on; once.
+    gui.calling = Some(Calling::Asking("5001".into()));
+    let _ = gui.update(allowed(true));
+    assert_eq!(gui.calling, Some(Calling::Ringing("5001".into())));
+    assert!(commands.try_recv().is_ok());
+    let _ = gui.update(call_event(&[], &["900"]));
+    assert!(gui.calling.is_none());
+    // Hanging up first: nobody rings anymore.
+    gui.calling = Some(Calling::Ringing("5001".into()));
+    let _ = gui.update(Message::LeaveVoice);
+    assert!(gui.calling.is_none());
+    // A server's channel cannot be "called".
+    let _ = gui.update(Message::Call(CallMsg::Start("1021".into())));
+    assert!(gui.voice.is_none() && gui.calling.is_none());
+}
+
+#[test]
+fn the_call_of_a_conversation_is_asked_once() {
+    let (mut gui, mut commands) = offline();
+    let _ = gui.open_channel("5001".into());
+    let _ = gui.open_channel("1001".into());
+    let _ = gui.open_channel("5001".into());
+    let asked = std::iter::from_fn(|| commands.try_recv().ok())
+        .filter(|c| format!("{c:?}").contains("CallConnect"))
+        .count();
+    assert_eq!(asked, 1);
 }
