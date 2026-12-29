@@ -25,8 +25,8 @@ these hold:
 
 - **Stable voice**: done, confirmed by the owner (2026-12-28).
 - **Embeds and spoilers**: done in 0.20.0 (animated avatars, the rest of 3.4, can wait).
-- **Threads, pinned messages and search**: done in 0.22.0 (forums, 3.8, can
-  wait); to try on Discord, see section 2.
+- **Threads, pinned messages and search**: done in 0.22.0 and tried on
+  Discord by the owner (2026-12-28); forums (3.8) can wait.
 
 The rest (3.6, 3.9–3.12, 4.2, 4.4) can come in 1.x.
 
@@ -43,19 +43,10 @@ Nothing open at the moment.
   to check on the owner's PC under load that it switches, and that the
   voice has no gaps afterwards.
 
-- **Threads** (0.22.0), tried only in the demo: that the joined ones appear
-  under their channel after the start and the others in the panel once a
-  channel of the server was opened (op 37 with `"threads": true`), joining,
-  leaving, writing, the archived ones, unread marks and mentions.
-- **Search** (0.22.0): in a server, in one channel and in direct messages
-  (their address is not in Discord's documentation), tried only in the demo.
-- **Pinned messages** (0.22.0): the list, and going to an old pin, tried
-  only in the demo.
-
 Otherwise nothing open: per-person volume, moderation, the stream
 window, replies, reactions, files, editing and deleting, going to the
 replied message and the email login were tried by the owner on Discord
-(2026-11-15).
+(2026-11-15), and so were threads, search and pinned messages (2026-12-28).
 
 ## 3. Features, compared with the official client
 

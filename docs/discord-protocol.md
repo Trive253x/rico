@@ -18,7 +18,7 @@ uses and how it was verified. Every data model has optional fields with
 | 4 Voice State Update | → | joining or leaving a voice channel (`channel_id: null`); switching channel sends only the new one |
 | 18, 19, 20, 22 Stream Create, Delete, Watch, Set Paused | → | 20 `{stream_key}` to watch a Go Live stream, 19 `{stream_key}` to stop watching or end ours, 18 `{type: "guild", guild_id, channel_id, preferred_region: null}` to start ours, 22 `{stream_key, paused: false}` once Discord created it |
 | 3 Presence Update | → | our status for this session: `{"status": "online"/"idle"/"dnd"/"invisible", "since": 0, "activities": [custom status: {"name": "Custom Status", "type": 4, "state": text, "emoji": {"name"}}], "afk": false}`, sent after the account settings arrive (each new session), when the user changes it and when it changes on another device (not repeated if unchanged). Tried on Discord (2026-11-16): the member list shows the change at once. |
-| 37 Guild Subscriptions (bulk) | → | member list of the open server channel: `{"subscriptions": {guild: {"typing": true, "activities": false, "threads": true, "channels": {channel: [[0, 99], …]}}}}`, sent when a server channel is opened (and for the next page, at most 5). For a thread, `channel` is its parent. `threads` asks the active threads of the server and their changes (from 0.22.0, to verify on Discord); with the member list hidden it is sent anyway, with no `channels` |
+| 37 Guild Subscriptions (bulk) | → | member list of the open server channel: `{"subscriptions": {guild: {"typing": true, "activities": false, "threads": true, "channels": {channel: [[0, 99], …]}}}}`, sent when a server channel is opened (and for the next page, at most 5). For a thread, `channel` is its parent. `threads` asks the active threads of the server and their changes (from 0.22.0, tried on Discord by the owner (2026-12-28)); with the member list hidden it is sent anyway, with no `channels` |
 | 8 Request Guild Members | → | the `@` list while writing: `{"guild_id": [guild], "query": start of the name, "limit": 10, "presences": false}`, as Discord's client asks; only after a 300 ms pause in the typing, when the members already known are fewer than 10, once per (server, query) in the session (at most 200 remembered). The answer is `GUILD_MEMBERS_CHUNK` (at most 100 members taken). |
 | 7 Reconnect, 9 Invalid Session | ← | reconnection, possibly with a new session |
 | 0 Dispatch | ← | events, see below |
@@ -67,8 +67,8 @@ removed_member_ids}` is used only when it is about us. Message type 18 tells
 in the channel that a thread was created (`message_reference.channel_id`),
 21 is the first message of one started from another message. A thread is
 taken only under a channel we know and never in place of one. At most 200
-archived ones are kept per server. From Discord's documentation, to verify
-on Discord.
+archived ones are kept per server. From Discord's documentation, tried on
+Discord by the owner (2026-12-28).
 
 **Friends.** `READY.relationships` is a list of `{id, type, user, nickname}`
 (`id` is the person's; `type` 1 friend, 2 blocked, 3 request received,
@@ -146,11 +146,11 @@ Base `https://discord.com/api/v10` (`discord/rest.rs`); on 429 it waits
 | `GET /users/@me` | checking a pasted token |
 | `GET /channels/{id}/messages?limit=50[&before=]` | history |
 | `GET /channels/{id}/messages?limit=50&around=` | going to a message far back (a pin, the message a reply answers), only on a click |
-| `GET /channels/{id}/messages/pins?limit=50[&before=]` | pinned messages, only when the panel is opened: `{"items": [{"pinned_at", "message"}], "has_more"}`, the latest pinned first; `before` is the last `pinned_at`. From Discord's documentation, to verify on Discord |
-| `GET /guilds/{g}/messages/search?limit=25[&channel_id=&include_nsfw=true][&content=][&has=][&max_id=]` | search, only with Enter or a click on a filter: `{"total_results", "messages": [[message]]}`, the newest first; the next page is asked with `max_id`. `include_nsfw` only for the channel that is open. While Discord indexes the place it answers 202 with code 110000 and `retry_after`: asked again at most 4 times in all. From Discord's documentation, to verify on Discord |
-| `GET /channels/{id}/threads/archived/public?limit=25[&before=]` | archived public threads, only with a click: `{"threads", "members", "has_more"}`, the latest archived first; `before` is the last `archive_timestamp`; `members` are our memberships. From Discord's documentation, to verify on Discord |
+| `GET /channels/{id}/messages/pins?limit=50[&before=]` | pinned messages, only when the panel is opened: `{"items": [{"pinned_at", "message"}], "has_more"}`, the latest pinned first; `before` is the last `pinned_at`. From Discord's documentation, tried on Discord by the owner (2026-12-28) |
+| `GET /guilds/{g}/messages/search?limit=25[&channel_id=&include_nsfw=true][&content=][&has=][&max_id=]` | search, only with Enter or a click on a filter: `{"total_results", "messages": [[message]]}`, the newest first; the next page is asked with `max_id`. `include_nsfw` only for the channel that is open. While Discord indexes the place it answers 202 with code 110000 and `retry_after`: asked again at most 4 times in all. From Discord's documentation, tried on Discord by the owner (2026-12-28) |
+| `GET /channels/{id}/threads/archived/public?limit=25[&before=]` | archived public threads, only with a click: `{"threads", "members", "has_more"}`, the latest archived first; `before` is the last `archive_timestamp`; `members` are our memberships. From Discord's documentation, tried on Discord by the owner (2026-12-28) |
 | `PUT`, `DELETE /channels/{id}/thread-members/@me` | joining and leaving a thread, only with a click; same source |
-| `GET /channels/{id}/messages/search` | the same in direct messages; not in the documentation, to verify on Discord |
+| `GET /channels/{id}/messages/search` | the same in direct messages; not in the documentation, tried on Discord by the owner (2026-12-28) |
 | `GET /users/{id}/profile?with_mutual_guilds=false&with_mutual_friends=false[&guild_id=]` | profile card, only when it is opened; with `guild_id` it also has `guild_member` (nickname, server avatar and banner, roles, `joined_at`) and `guild_member_profile` (server bio, pronouns) |
 | `GET /streams/guild:{guild}:{channel}:{user}/preview` | Go Live preview, only when the user opens it: `{"url"}` pointing to `cdn.discordapp.com/streams/…` (about 512×288), 404 while there is none |
 | `POST /channels/{id}/messages` | sending (with a `nonce`) |

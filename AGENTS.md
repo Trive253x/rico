@@ -323,6 +323,34 @@ togliere la protezione.
   lavoro, un breve aggiornamento quando si passa a una nuova parte importante,
   si cambia piano o si avvia qualcosa di lento.
 
+### Come scrivere il codice
+
+Adattato da [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills)
+(MIT), contro gli errori tipici degli assistenti. Le altre regole di questo
+file prevalgono. Per le modifiche banali basta il buon senso.
+
+- **Pensare prima di scrivere.** Dire le ipotesi che si fanno. Se la richiesta
+  ha più interpretazioni che portano a risultati diversi, presentarle invece
+  di sceglierne una in silenzio; se esiste una strada più semplice, dirlo,
+  anche per contraddire. Si chiede prima di iniziare, e solo ciò che codice
+  e documenti non chiariscono: poi si va fino in fondo (vedi "Quando chiedere
+  conferma").
+- **Semplicità.** Il minimo codice che risolve il problema: niente funzioni
+  non richieste, astrazioni usate una volta sola, opzioni "per il futuro" o
+  gestione di errori impossibili. Gli input esterni non rientrano tra gli
+  errori impossibili: vanno sempre validati. Se 200 righe possono essere 50,
+  riscriverle.
+- **Modifiche mirate.** Ogni riga cambiata deve derivare dalla richiesta (o
+  dalle regole di questo file: test, README, CHANGELOG). Non "migliorare" codice,
+  commenti o formattazione vicini, non rifare ciò che funziona, seguire lo
+  stile esistente. Togliere ciò che la propria modifica ha reso inutile; il
+  codice morto che c'era già si segnala, non si cancella.
+- **Obiettivi verificabili.** Trasformare la richiesta in un risultato
+  controllabile e lavorare finché è verificato: per un bug, prima un test che
+  lo riproduce, poi la correzione; per un refactoring, test che passano prima
+  e dopo. Se i passi sono più di uno, un breve piano con la verifica di
+  ciascuno.
+
 ### Build e test lenti
 
 La CI completa richiede circa mezz'ora: va lanciata poche volte, mai tagliata.

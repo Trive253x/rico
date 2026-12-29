@@ -22,7 +22,7 @@ brackets are pull requests.
   as a bar with Join. The history says how long a call lasted, or that you
   missed it, instead of "(system message)".
 
-## 0.23.0 — unreleased
+## 0.23.0 — 2026-12-29
 
 - **Short animations** (150 ms): the panels under the header (search,
   threads, pins) come down from it, the background of buttons, channels and
@@ -70,6 +70,8 @@ brackets are pull requests.
   memory safety fixes for damaged models), `tokio` 1.54 → 1.55, `rand`,
   `socket2` and `unicode-width`. What waits, and why, is in docs/todo.md
   (4.5).
+- Threads, search and pinned messages (0.22.0) tried on Discord by the
+  owner: they work (README).
 - Updates: a new everyday signing key, in place of the one lost with the old
   development PC. This release is signed with the spare key, which Rico
   already knows, so it installs like any other update.
