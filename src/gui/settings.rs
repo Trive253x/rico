@@ -90,6 +90,7 @@ pub enum Change {
     GoLiveQuality(crate::video::encoder::Quality),
     GoLiveSound(bool),
     Notifications(bool),
+    CallRing(bool),
     NotificationText(bool),
 }
 
@@ -157,6 +158,7 @@ pub fn apply(s: &mut Settings, change: Change) {
         Change::GoLiveQuality(q) => s.golive_quality = q,
         Change::GoLiveSound(on) => s.golive_sound = on,
         Change::Notifications(on) => s.notifications = on,
+        Change::CallRing(on) => s.call_ring = on,
         Change::NotificationText(on) => s.notification_text = on,
     }
     *s = s.clone().sanitized();
@@ -864,6 +866,15 @@ fn notifications(s: &Settings) -> Element<'_, Message> {
             Change::NotificationText,
         ));
     }
+    items.push(switch(
+        t("Ring when someone calls", "Suona quando qualcuno chiama"),
+        t(
+            "A short sound made by Rico, until you answer or decline. Not with the status Do not disturb: you only see the call.",
+            "Un breve suono di Rico, finché non rispondi o rifiuti. Non con lo stato Non disturbare: la chiamata si vede soltanto.",
+        ),
+        s.call_ring,
+        Change::CallRing,
+    ));
     if !cfg!(windows) {
         items.push(note(t(
             "Notifications are shown only on Windows for now.",

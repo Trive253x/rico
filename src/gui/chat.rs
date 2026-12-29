@@ -1,7 +1,7 @@
 //! The open conversation: the message list, each message's body (text, emojis, mentions, previews, replies) and the composer area.
 
 use super::*;
-use crate::discord::models::{THREAD_CREATED, THREAD_STARTER};
+use crate::discord::models::{CALL, THREAD_CREATED, THREAD_STARTER};
 use iced::widget::column;
 use std::collections::HashSet;
 
@@ -115,6 +115,9 @@ impl Gui {
         let mut header_row = row![container(title).width(Length::Fill).clip(true)]
             .spacing(GAP)
             .align_y(Vertical::Center);
+        if self.store.is_dm(channel_id) {
+            header_row = header_row.push(self.call_button(channel_id));
+        }
         if self.store.can_read_history(channel_id) {
             header_row = header_row.push(voice::control_button(
                 &icons::SEARCH,
@@ -190,7 +193,13 @@ impl Gui {
             .into();
         };
 
-        let header = self.channel_header(&channel_id);
+        // One element with the bar of the call: the ones after it keep their
+        // place (and the chat its scroll position).
+        let header = column![
+            self.channel_header(&channel_id),
+            hline(pal::soft()),
+            self.call_bar(&channel_id)
+        ];
 
         let body: Element<'_, Message> = match self.store.messages.get(&channel_id) {
             Some(list) if !list.is_empty() => scrollable(arrivals::arrivals(
@@ -322,7 +331,6 @@ impl Gui {
 
         column![
             header,
-            hline(pal::soft()),
             body,
             container(column![bars, composer].spacing(4)).padding(Padding {
                 top: 8.0,
@@ -401,7 +409,9 @@ impl Gui {
                 .map(|t| t.format(self.settings.time_format()).to_string())
                 .unwrap_or_default();
 
-            let inner: Element<'a, Message> = if self.settings.compact {
+            let inner: Element<'a, Message> = if m.kind == CALL {
+                private_calls::message_line(m, self.store.me_id(), time)
+            } else if self.settings.compact {
                 // One line: time, name, text; no avatar.
                 let name = self.store.name_in(guild, &m.author);
                 let open_profile = Message::OpenProfile {
@@ -561,7 +571,8 @@ impl Gui {
                 move |at| Message::OpenMessageMenu(id.clone(), at),
             ));
 
-            prev_author = Some(m.author.id.as_str());
+            // The next message has its author above it.
+            prev_author = (m.kind != CALL).then_some(m.author.id.as_str());
             prev_time = ts;
             prev_day = day;
         }

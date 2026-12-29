@@ -7,7 +7,22 @@ next pull requests add their entries to the same "unreleased" section, which
 gets its date from the first pull request of the following cycle. Numbers in
 brackets are pull requests.
 
-## 0.23.0 — unreleased
+## 0.24.0 — unreleased
+
+- **Calls between people**, one to one and in groups: the phone at the top of
+  a conversation calls, and whoever is rung shows as "Ringing…" until they
+  answer. Voice, webcams, streams and end-to-end encryption are those of the
+  voice channels. Rico first asks Discord whether it lets you ring them; it
+  never calls nor answers by itself, and you come in with the microphone off.
+- **Being called**: a card comes down from the top of the window, whatever is
+  open, with Decline and Answer, and a short ringtone made by Rico plays
+  (Settings › Notifications turns it off; silent with Do not disturb). With
+  Rico in the background there is a Windows notification too.
+- A call that is on shows in the list of the conversations and, in the chat,
+  as a bar with Join. The history says how long a call lasted, or that you
+  missed it, instead of "(system message)".
+
+## 0.23.0 — 2026-12-29
 
 - **Short animations** (150 ms): the panels under the header (search,
   threads, pins) come down from it, the background of buttons, channels and

@@ -53,6 +53,7 @@ in the top bar or on the login screen, or `--lang it`).
 | Stream window "theatre" (video over the whole window, controls that hide) and mini player over the chat (Esc) | ✅ from 0.20.0, tested in the demo |
 | Streaming your screen or a window (Go Live), with the program's sound | ✅ tested in the demo and on Discord (watched from the official client) |
 | Call view like Discord's: people as tiles with their webcam, streams in the middle | ✅ from 0.21.0, tested in the demo |
+| Calls between people, one to one and in groups: calling, answering, ringtone | ✅ from 0.24.0, tested only in the demo |
 | Webcams: seeing the others' | ✅ from 0.21.0, tested on Discord |
 | Webcams: sending yours (Windows) | ✅ from 0.21.0, tested on Discord |
 | User profiles: account and server profile (banner, bio, pronouns, roles, member since) | ✅ |
@@ -323,6 +324,13 @@ In the GUI:
   starts when someone joins (until then Rico sends nothing, as nobody would
   receive it). Push-to-talk, noise suppression, echo cancellation and
   automatic gain are in Settings › Voice & video;
+- the **phone** at the top of a conversation **calls** that person (or the
+  whole group): you go in with the microphone off and they ring until they
+  answer. If Discord does not let you ring them (usually you must be friends)
+  Rico says so and does nothing. When someone calls you, a card at the top of
+  the window has **Decline** and **Answer**, with a ringtone that Settings ›
+  Notifications can turn off (always silent with Do not disturb). A call you
+  are not in shows as a bar in its chat, with **Join**;
 - the red **LIVE** badge next to someone in a voice channel means they are
   streaming (Go Live): with the mouse over them a small preview of the stream
   appears (like on Discord) and a click on them watches it (right click:

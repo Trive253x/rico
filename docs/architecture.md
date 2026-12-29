@@ -69,6 +69,8 @@ src/
 │   ├── messages.rs         the open channel: history, sending, replies,
 │   │                       edits, reactions, files, read marks, jumps
 │   ├── calls.rs            voice calls, watching streams, our Go Live
+│   ├── private_calls.rs    calls between people: calling, answering, the card
+│   │                       of an incoming call, the bar in the chat
 │   ├── images.rs           previews, avatars and icons, the GIF and emoji
 │   │                       picker, the full-screen viewer
 │   ├── people.rs           profiles, right-click menus, moderation, status
@@ -128,6 +130,7 @@ src/
 │   ├── mod.rs              audio format (Opus 48 kHz), conversion to devices
 │   ├── codec.rs            Opus encoder and decoder (the only file using libopus)
 │   ├── device.rs           microphone and speakers (cpal, Windows only)
+│   ├── ring.rs             the ringtone of an incoming call, made in code
 │   ├── jitter.rs           jitter buffer per speaker and mixer (received voice)
 │   ├── process.rs          microphone clean-up on its own thread: echo
 │   │                       cancellation, noise suppression choice, gain

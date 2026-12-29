@@ -12,6 +12,7 @@ pub mod dsp;
 pub mod hotkey;
 pub mod jitter;
 pub mod process;
+pub mod ring;
 pub mod timer;
 
 /// Sample rate used by Discord voice.

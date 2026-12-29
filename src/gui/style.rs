@@ -788,6 +788,8 @@ pub enum Control {
     Off,
     /// Leaves something (hang up, stop watching): solid red.
     Leave,
+    /// Answers a call: solid green.
+    Answer,
 }
 
 /// Round icon button of the voice and stream controls.
@@ -806,6 +808,11 @@ pub fn control(kind: Control) -> impl Fn(&Theme, button::Status) -> button::Styl
                 a: 0.34,
                 ..pal::red()
             },
+            (Control::Answer, false) => pal::green(),
+            (Control::Answer, true) => Color {
+                a: 0.85,
+                ..pal::green()
+            },
             (Control::Leave, false) => pal::red(),
             (Control::Leave, true) => Color {
                 a: 0.85,
@@ -814,7 +821,7 @@ pub fn control(kind: Control) -> impl Fn(&Theme, button::Status) -> button::Styl
         };
         button::Style {
             background: Some(Background::Color(background)),
-            text_color: if kind == Control::Leave {
+            text_color: if matches!(kind, Control::Leave | Control::Answer) {
                 pal::bg()
             } else {
                 pal::text()
@@ -832,7 +839,7 @@ pub fn control_icon(kind: Control, enabled: bool) -> Color {
         _ if !enabled => pal::muted(),
         Control::On => pal::text(),
         Control::Off => pal::red(),
-        Control::Leave => pal::bg(),
+        Control::Leave | Control::Answer => pal::bg(),
     }
 }
 

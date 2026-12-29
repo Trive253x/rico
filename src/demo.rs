@@ -4,7 +4,9 @@
 use chrono::{Duration, Local};
 use serde_json::json;
 
-use crate::discord::models::{Embed, GifResult, Message, Pin, PinsPage, Ready, SearchPage, ThreadList, User};
+use crate::discord::models::{
+    CallUpdate, Embed, GifResult, Message, MessageCall, Pin, PinsPage, Ready, SearchPage, ThreadList, User,
+};
 use crate::discord::rest::{Has, SearchQuery};
 
 pub const UNREAD_CHANNEL: &str = "1003";
@@ -106,7 +108,7 @@ pub fn ready() -> Ready {
             }
         ],
         "private_channels": [
-            {"id": "5001", "type": 1, "recipient_ids": ["901"], "last_message_id": "70010"},
+            {"id": "5001", "type": 1, "recipient_ids": ["901"], "last_message_id": "70012"},
             {"id": "5002", "type": 3, "name": "Client project", "recipient_ids": ["901", "902"], "last_message_id": "70001"}
         ],
         "users": [
@@ -131,6 +133,16 @@ pub fn ready() -> Ready {
     .expect("valid demo data")
 }
 
+/// A call in a private conversation: who is being rung, who is in it.
+pub fn call(channel_id: &str, ringing: &[(String, String)], inside: &[(String, String)]) -> CallUpdate {
+    let ids = |people: &[(String, String)]| people.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+    let states: Vec<_> = ids(inside).iter().map(|id| json!({ "user_id": id })).collect();
+    serde_json::from_value(json!({
+        "channel_id": channel_id, "ringing": ids(ringing), "voice_states": states
+    }))
+    .expect("valid demo data")
+}
+
 /// Avatar hashes of the demo users (the GUI draws them locally).
 const AVATARS: [(&str, &str); 2] = [
     ("901", "a1b2c3d4e5f60718293a4b5c6d7e8f90"),
@@ -150,6 +162,17 @@ fn msg(id: u64, channel: &str, author: &User, minutes_ago: i64, content: &str) -
         "author": {"id": author.id, "username": author.username, "global_name": author.global_name, "avatar": author.avatar},
     }))
     .unwrap()
+}
+
+/// A call of `minutes` in the history.
+fn call_msg(id: u64, channel: &str, author: &User, ago: i64, people: &[&str], minutes: i64) -> Message {
+    let mut m = msg(id, channel, author, ago, "");
+    m.kind = crate::discord::models::CALL;
+    m.call = Some(MessageCall {
+        participants: people.iter().map(ToString::to_string).collect(),
+        ended_timestamp: Some((Local::now() - Duration::minutes(ago - minutes)).to_rfc3339()),
+    });
+    m
 }
 
 pub fn messages() -> Vec<(String, Vec<Message>)> {
@@ -295,6 +318,9 @@ pub fn messages() -> Vec<(String, Vec<Message>)> {
     let dm = vec![
         msg(70001, "5001", &giulia, 60, "Hi! Did you push the login branch?"),
         msg(70010, "5001", &me, 58, "Yes, the QR code is in too"),
+        call_msg(70011, "5001", &me, 45, &["901", ME], 12),
+        // Missed: we were not in it.
+        call_msg(70012, "5001", &giulia, 20, &["901"], 1),
     ];
 
     let mut laptop = vec![

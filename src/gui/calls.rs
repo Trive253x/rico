@@ -92,9 +92,11 @@ impl Gui {
         {
             return;
         }
-        let Some(guild_id) = self.store.channel_guild.get(&channel_id).cloned() else {
+        // No server: a call, only in a conversation we have.
+        let guild_id = self.store.channel_guild.get(&channel_id).cloned();
+        if guild_id.is_none() && !self.store.is_dm(&channel_id) {
             return;
-        };
+        }
         // Our stream belongs to the channel we leave.
         self.stop_golive(None);
         if self.demo || self.gateway_link.is_none() {
@@ -117,7 +119,7 @@ impl Gui {
                 ));
                 return;
             };
-            link.voice_state(Some(guild_id.clone()), Some(channel_id.clone()));
+            link.voice_state(guild_id.clone(), Some(channel_id.clone()));
         }
         tracing::info!("voice: joining a voice channel");
         let mut v = voice::VoiceUi::new(guild_id, channel_id, self.demo, self.voice_attempt);
@@ -141,7 +143,7 @@ impl Gui {
         let Some(key) = self.store.stream_key(&s.user_id) else {
             return Task::none();
         };
-        if media::stream_key(&s.guild_id, &s.channel_id, &s.user_id).as_ref() != Some(&key)
+        if media::stream_key(s.guild_id.as_deref(), &s.channel_id, &s.user_id).as_ref() != Some(&key)
             || !stream::HoverPreview::stale(self.hover_previews.get(&key))
         {
             return Task::none();
@@ -201,7 +203,7 @@ impl Gui {
         Task::perform(
             async move {
                 let result = rest
-                    .stream_preview(&s.guild_id, &s.channel_id, &s.user_id)
+                    .stream_preview(s.guild_id.as_deref(), &s.channel_id, &s.user_id)
                     .await
                     .map_err(|e| format!("{e:#}"));
                 (s, result)
@@ -218,8 +220,10 @@ impl Gui {
             return Task::none();
         }
         let streams = match (self.watching.current(), &self.voice) {
-            (Some(w), _) => call::channel_streams(&self.store, &w.stream.guild_id, &w.stream.channel_id),
-            (None, Some(v)) => call::channel_streams(&self.store, &v.guild_id, &v.channel_id),
+            (Some(w), _) => {
+                call::channel_streams(&self.store, w.stream.guild_id.as_deref(), &w.stream.channel_id)
+            }
+            (None, Some(v)) => call::channel_streams(&self.store, v.guild_id.as_deref(), &v.channel_id),
             (None, None) => Vec::new(),
         };
         let wanted: Vec<_> = streams
@@ -289,7 +293,7 @@ impl Gui {
                 }
             }
         } else if let Some(link) = &self.gateway_link {
-            link.voice_state_with_video(Some(v.guild_id.clone()), Some(v.channel_id.clone()), on);
+            link.voice_state_with_video(v.guild_id.clone(), Some(v.channel_id.clone()), on);
         }
     }
 
@@ -607,7 +611,7 @@ impl Gui {
         let Some(me) = self.store.me_id().map(str::to_string) else {
             return;
         };
-        let Some(key) = media::stream_key(&guild_id, &channel_id, &me) else {
+        let Some(key) = media::stream_key(guild_id.as_deref(), &channel_id, &me) else {
             return;
         };
         if !self.demo && self.gateway_link.is_none() {
@@ -725,6 +729,7 @@ impl Gui {
     }
 
     pub(super) fn leave_voice(&mut self) {
+        self.calling = None;
         self.call_open = false;
         self.stop_golive(None);
         self.stop_watching();
@@ -736,8 +741,9 @@ impl Gui {
             if let Some(me) = self.store.me_id().map(str::to_string) {
                 self.store.voice.remove(&me);
             }
+            self.store.end_call(&v.channel_id);
         } else if let Some(link) = &self.gateway_link {
-            link.voice_state(Some(v.guild_id), None);
+            link.voice_state(v.guild_id, None);
         }
     }
 
@@ -753,11 +759,12 @@ impl Gui {
             return;
         };
         let moved = state.channel_id.as_ref().is_some_and(|c| *c != v.channel_id)
-            || (state.channel_id.is_none() && v.confirmed);
+            || (state.channel_id.is_none() && v.confirmed && v.guild_id == state.guild_id);
         match state.channel_id {
             Some(channel) => {
                 if channel != v.channel_id {
                     // Moved by someone else: start again in the new channel.
+                    v.guild_id = state.guild_id;
                     v.channel_id = channel;
                     v.server = None;
                     self.voice_attempt += 1;
@@ -768,7 +775,9 @@ impl Gui {
             }
             // A "left" that arrives before Discord confirmed this join belongs
             // to the previous channel: ignored.
-            None if v.confirmed => self.voice = None,
+            // Nor does one of the other place, between a server's channel and
+            // a private call.
+            None if v.confirmed && v.guild_id == state.guild_id => self.voice = None,
             None => {}
         }
         if moved {
@@ -858,7 +867,7 @@ impl Gui {
                         self.store.voice.remove(&me);
                     }
                 } else if let Some(link) = &self.gateway_link {
-                    link.voice_state(Some(v.guild_id.clone()), None);
+                    link.voice_state(v.guild_id.clone(), None);
                 }
             }
         }
@@ -940,8 +949,9 @@ impl Gui {
                     Ok(None) => stream::PreviewState::Unavailable,
                     Err(e) => stream::PreviewState::Failed(e),
                 };
-                if let Some(h) = media::stream_key(&stream.guild_id, &stream.channel_id, &stream.user_id)
-                    .and_then(|k| self.hover_previews.get_mut(&k))
+                if let Some(h) =
+                    media::stream_key(stream.guild_id.as_deref(), &stream.channel_id, &stream.user_id)
+                        .and_then(|k| self.hover_previews.get_mut(&k))
                 {
                     h.state = state.clone();
                 }

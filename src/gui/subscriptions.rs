@@ -229,6 +229,14 @@ impl Gui {
         if self.viewer.is_some() {
             subs.push(on_escape!(Message::CloseViewer));
         }
+        // The ringtone, for as long as someone is calling us.
+        if self.rings() {
+            let audio = &self.settings.audio;
+            subs.push(keyed(
+                "ringtone",
+                ringtone(audio.output_device.clone(), audio.output_volume),
+            ));
+        }
         // Voice connection: in the demo towards the local fake server.
         if let Some(v) = self.voice.as_ref().filter(|v| v.is_live()) {
             if v.demo {
@@ -236,6 +244,7 @@ impl Gui {
                     .store
                     .voice_members(&v.channel_id)
                     .into_iter()
+                    .chain(self.store.rung_people(&v.channel_id))
                     .map(|(id, _)| id)
                     .filter(|id| Some(id.as_str()) != self.store.me_id())
                     .collect();
@@ -348,6 +357,14 @@ pub(super) fn gateway_stream(token: String) -> impl Stream<Item = Message> {
     })
 }
 
+/// The ringtone: dropped with the subscription, it stops.
+fn ringtone(device: Option<String>, volume: f32) -> impl Stream<Item = Message> {
+    iced::stream::channel(1, move |_: Output| async move {
+        let _ringing = crate::audio::ring::Ringtone::start(device, volume);
+        std::future::pending::<()>().await;
+    })
+}
+
 /// Our voice channel's connection; the webcams' pictures go to `cameras`.
 pub(super) fn voice_stream(
     server: voice_net::VoiceServer,
@@ -443,7 +460,7 @@ pub(super) fn golive_stream(
 /// Demo: our stream goes to a local fake voice server, where a fake viewer
 /// end-to-end decrypts it (and asks for a keyframe, as viewers do).
 pub(super) fn golive_demo_stream(
-    guild_id: String,
+    guild_id: Option<String>,
     me: String,
     feed: voice_net::GoLiveFeed,
 ) -> impl Stream<Item = Message> {
@@ -495,7 +512,7 @@ pub(super) fn golive_demo_stream(
 /// Demo: local fake voice server, with the others in the channel talking in
 /// turn. The client is the same one used with Discord.
 pub(super) fn voice_demo_stream(
-    guild_id: String,
+    guild_id: Option<String>,
     channel_id: String,
     me: String,
     others: Vec<String>,

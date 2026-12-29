@@ -193,6 +193,8 @@ pub struct Settings {
     pub notifications: bool,
     /// The message text in the notification (off: only who and where).
     pub notification_text: bool,
+    /// A sound when someone calls us.
+    pub call_ring: bool,
     /// The file chose `DeepFilterNet`, removed in 0.19.0: `RNNoise` is used
     /// instead and the user is told once (not saved).
     #[serde(skip)]
@@ -224,6 +226,7 @@ impl Default for Settings {
             golive_sound: true,
             notifications: true,
             notification_text: true,
+            call_ring: true,
             deep_filter_replaced: false,
             dpdfnet_48k_replaced: false,
         }

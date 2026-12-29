@@ -29,7 +29,8 @@ pub enum Status {
 }
 
 pub struct VoiceUi {
-    pub guild_id: String,
+    /// No server: a call in a private conversation.
+    pub guild_id: Option<String>,
     pub channel_id: String,
     pub status: Status,
     /// With `--demo`: local fake voice server.
@@ -60,7 +61,7 @@ pub struct VoiceUi {
 }
 
 impl VoiceUi {
-    pub fn new(guild_id: String, channel_id: String, demo: bool, attempt: u64) -> Self {
+    pub fn new(guild_id: Option<String>, channel_id: String, demo: bool, attempt: u64) -> Self {
         Self {
             guild_id,
             channel_id,
@@ -633,7 +634,7 @@ pub fn hang_up_button<'a>(size: f32) -> Element<'a, Message> {
     control_button(
         &icons::HANG_UP,
         Control::Leave,
-        t("Leave the voice channel", "Esci dal canale vocale").into(),
+        t("Leave the call", "Esci dalla chiamata").into(),
         Some(Message::LeaveVoice),
         size,
     )

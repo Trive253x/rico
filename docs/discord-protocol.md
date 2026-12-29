@@ -332,6 +332,28 @@ Verified with Discord's servers on 2026-11-07 (owner's account, microphone
 off): DAVE v1 accepted, group formed with the official mobile client, same
 privacy code on both sides, audio received and played.
 
+## Calls between people
+
+`store/calls.rs`, `gui/private_calls.rs`; from the unofficial documentation
+(docs.discord.food), **not yet tried on Discord**.
+
+- The voice is that of a server's channel with the conversation in its place:
+  op 4 with `guild_id: null` and the conversation as `channel_id`;
+  `VOICE_SERVER_UPDATE` comes with `channel_id` and no `guild_id`; the voice
+  Identify has the conversation's ID as `server_id`.
+- Calling: `GET /channels/{id}/call` says if we may ring (`ringable`); op 4
+  makes the call exist (`CALL_CREATE`); then `POST …/call/ring` with
+  `{"recipients": null}` rings everyone. Never sent again by itself, nor if
+  someone is already in. Declining: `POST …/call/stop-ringing`.
+- `CALL_CREATE` and `CALL_UPDATE` carry `ringing` (user IDs), the first also
+  `voice_states`; `CALL_DELETE` ends the call. Only for the conversations we
+  have. Calls started before we connected are not sent: op 13 `{channel_id}`
+  asks for one, once per session, when its conversation is opened.
+- Streams: op 18 with `type: "call"` and `guild_id: null`; the key is
+  `call:{channel}:{user}`.
+- In the history a call is a message of type 3 with `call: {participants,
+  ended_timestamp}`.
+
 ## Watching a stream (Go Live)
 
 The stream key is `guild:{guild}:{channel}:{user}`. Discord lets you watch only

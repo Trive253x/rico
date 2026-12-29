@@ -58,7 +58,8 @@ the global language, because tests run in parallel.
 |---|---|
 | `discord/*` | payload parsing, zlib, token, queries |
 | `discord/voice/*` | encryption (both modes, RTP extensions and padding, tampered packets), RTP, IP discovery; DAVE (version 0 refused, malformed messages); full call with the fake server and end-to-end encryption: privacy code, Opus audio in and out, microphone off = nothing sent, commit when others join after us, frames without DAVE dropped, call without DAVE refused, second encryption mode, 4017 final, reconnection; voice server addresses |
-| `audio/*` | Opus round trip, wrong input, bounded queues, resampling, channel conversion, mixer, voice activity detection |
+| `store/calls.rs`, `gui/tests.rs` | private calls: ringing, answering, declining, calls of unknown conversations, a late "left" from the other place, ringing only after Discord's yes. In the demo the message `/call` in a conversation makes them call you |
+| `audio/*` | ringtone, Opus round trip, wrong input, bounded queues, resampling, channel conversion, mixer, voice activity detection |
 | `media.rs` | allowed servers, GIF addresses, embeds, decoding of animated GIFs and WebPs, safe file names |
 | `text.rs` | Discord tags, custom emojis, `:name:` conversion when sending |
 | `store.rs` | history, reactions, unread, voice states |

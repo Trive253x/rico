@@ -41,7 +41,7 @@ const IMAGE: (f32, f32) = (400.0, 225.0);
 /// Whose stream, where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamRef {
-    pub guild_id: String,
+    pub guild_id: Option<String>,
     pub channel_id: String,
     pub user_id: String,
 }
@@ -51,7 +51,7 @@ impl StreamRef {
     pub fn streamer_name(&self, store: &Store) -> String {
         store.users.get(&self.user_id).map_or_else(
             || t("someone", "qualcuno").into(),
-            |u| store.name_in(Some(&self.guild_id), u),
+            |u| store.name_in(self.guild_id.as_deref(), u),
         )
     }
 }
@@ -210,11 +210,7 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let s = &v.stream;
     let name = s.streamer_name(store);
-    let channel = store
-        .channel_names
-        .get(&s.channel_id)
-        .cloned()
-        .unwrap_or_else(|| t("voice channel", "canale vocale").into());
+    let channel = store.voice_place(&s.channel_id);
     let live = store.streaming.contains(&s.user_id)
         && store
             .voice
@@ -340,7 +336,7 @@ pub fn preview_picture<'a>(
     images: &HashMap<String, Preview>,
     size: (f32, f32),
 ) -> Element<'a, Message> {
-    match crate::media::stream_key(&s.guild_id, &s.channel_id, &s.user_id)
+    match crate::media::stream_key(s.guild_id.as_deref(), &s.channel_id, &s.user_id)
         .and_then(|k| hover.get(&k))
         .and_then(HoverPreview::image_url)
         .and_then(|url| images.get(url))

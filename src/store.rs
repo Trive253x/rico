@@ -17,6 +17,7 @@ use crate::discord::models::{
 use crate::discord::rest::HISTORY_PAGE;
 use crate::permissions::{self, Base};
 
+mod calls;
 mod friends;
 mod member_lists;
 mod mentions;
@@ -73,8 +74,11 @@ pub struct Store {
     pub current: Option<String>,
     /// Who is typing, per channel: (user id, name, when).
     typing: HashMap<String, Vec<(String, String, Instant)>>,
-    /// Who is in a voice channel: user → (server, channel).
-    pub voice: HashMap<String, (String, String)>,
+    /// Who is in a voice channel or in a private call: user → (server,
+    /// channel). No server: a call in a private conversation.
+    pub voice: HashMap<String, (Option<String>, String)>,
+    /// The calls going on in our private conversations (`store/calls.rs`).
+    calls: calls::Calls,
     /// Who is streaming (Go Live) in the voice channel they are in.
     pub streaming: HashSet<String>,
     /// Microphone and sound of who is in a voice channel.
@@ -243,6 +247,7 @@ impl Store {
         self.channel_guild.clear();
         self.channel_names.clear();
         self.voice.clear();
+        self.calls.clear();
         self.streaming.clear();
         self.voice_status.clear();
         self.member_lists.clear();
@@ -301,7 +306,7 @@ impl Store {
             let id = g.id.clone();
             self.remember_member(&id, m);
         }
-        self.voice.retain(|_, (guild, _)| *guild != g.id);
+        self.voice.retain(|_, (guild, _)| guild.as_ref() != Some(&g.id));
         let voice = &self.voice;
         self.streaming.retain(|u| voice.contains_key(u));
         self.voice_status.retain(|u, _| voice.contains_key(u));
@@ -335,9 +340,12 @@ impl Store {
         if let Some(user) = v.member.as_ref().and_then(|m| m.user.clone()) {
             self.users.entry(user.id.clone()).or_insert(user);
         }
-        if let (Some(guild), Some(channel)) = (v.guild_id.as_deref().or(guild_id), &v.channel_id) {
+        let guild = v.guild_id.as_deref().or(guild_id);
+        // Without a server only our private conversations count.
+        let channel = v.channel_id.as_ref().filter(|c| guild.is_some() || self.is_dm(c));
+        if let Some(channel) = channel {
             self.voice
-                .insert(v.user_id.clone(), (guild.to_string(), channel.clone()));
+                .insert(v.user_id.clone(), (guild.map(str::to_string), channel.clone()));
             self.voice_status.insert(
                 v.user_id.clone(),
                 VoiceFlags {
@@ -353,20 +361,31 @@ impl Store {
             } else {
                 self.streaming.remove(&v.user_id);
             }
-        } else {
-            self.voice.remove(&v.user_id);
-            self.streaming.remove(&v.user_id);
-            self.voice_status.remove(&v.user_id);
+        } else if self
+            .voice
+            .get(&v.user_id)
+            .is_some_and(|(g, _)| g.as_deref() == guild)
+        {
+            // (Leaving a server's channel for a call, or the other way
+            // round, the "left" can come after the new place: ignored.)
+            self.forget_voice(&v.user_id);
         }
     }
 
-    /// Stream key of someone streaming (Go Live): `guild:{server}:{channel}:{user}`.
+    /// Someone is no longer in any voice channel or call.
+    fn forget_voice(&mut self, user_id: &str) {
+        self.voice.remove(user_id);
+        self.streaming.remove(user_id);
+        self.voice_status.remove(user_id);
+    }
+
+    /// Stream key of someone streaming (Go Live), see [`crate::media::stream_key`].
     pub fn stream_key(&self, user_id: &str) -> Option<String> {
         if !self.streaming.contains(user_id) {
             return None;
         }
         let (guild, channel) = self.voice.get(user_id)?;
-        crate::media::stream_key(guild, channel, user_id)
+        crate::media::stream_key(guild.as_deref(), channel, user_id)
     }
 
     /// Who is in the voice channel, sorted by name: (id, name).
@@ -378,7 +397,7 @@ impl Store {
             .map(|(id, (guild, _))| {
                 let name = self.users.get(id).map_or_else(
                     || crate::i18n::t("user", "utente").into(),
-                    |u| self.name_in(Some(guild), u),
+                    |u| self.name_in(guild.as_deref(), u),
                 );
                 (id.clone(), name)
             })
@@ -846,7 +865,7 @@ impl Store {
         if self.current.as_ref().is_some_and(|c| channels.contains(c)) {
             self.current = None;
         }
-        self.voice.retain(|_, (g, _)| g != guild_id);
+        self.voice.retain(|_, (g, _)| g.as_deref() != Some(guild_id));
         let voice = &self.voice;
         self.streaming.retain(|u| voice.contains_key(u));
         self.voice_status.retain(|u, _| voice.contains_key(u));
@@ -883,7 +902,7 @@ impl Store {
         // Voice: only while they are in a voice channel of this server,
         // with the permission in that channel.
         if let Some((g_id, channel)) = self.voice.get(user_id) {
-            if g_id == guild_id {
+            if g_id.as_deref() == Some(guild_id) {
                 let p = self.permissions(channel);
                 m.in_voice = Some(channel.clone());
                 m.mute = p & permissions::MUTE_MEMBERS != 0;
@@ -930,16 +949,18 @@ impl Store {
             }
             ModAction::Move(channel) => {
                 if let Some((g, c)) = self.voice.get_mut(user_id) {
-                    if g == guild_id {
+                    if g.as_deref() == Some(guild_id) {
                         c.clone_from(channel);
                     }
                 }
             }
             ModAction::Disconnect => {
-                if self.voice.get(user_id).is_some_and(|(g, _)| g == guild_id) {
-                    self.voice.remove(user_id);
-                    self.streaming.remove(user_id);
-                    self.voice_status.remove(user_id);
+                if self
+                    .voice
+                    .get(user_id)
+                    .is_some_and(|(g, _)| g.as_deref() == Some(guild_id))
+                {
+                    self.forget_voice(user_id);
                 }
             }
             ModAction::Timeout(seconds) => {
@@ -1224,6 +1245,9 @@ impl Store {
         if let Some(e) = u.embeds {
             m.embeds = e;
         }
+        if u.call.is_some() {
+            m.call = u.call;
+        }
     }
 
     pub fn delete_message(&mut self, d: &MessageDelete) {
@@ -1345,7 +1369,7 @@ impl Store {
     /// The voice channel someone is in, in this server: its name.
     pub fn voice_channel_name(&self, guild_id: &str, user_id: &str) -> Option<&str> {
         let (guild, channel) = self.voice.get(user_id)?;
-        if guild != guild_id {
+        if guild.as_deref() != Some(guild_id) {
             return None;
         }
         self.channel_names.get(channel).map(String::as_str)
@@ -2067,7 +2091,7 @@ mod tests {
         assert!(m.kick && m.ban && m.timeout);
         assert!(m.in_voice.is_none() && !m.mute);
         // In voice there: the voice actions too.
-        s.voice.insert("902".into(), ("200".into(), "2001".into()));
+        s.voice.insert("902".into(), (Some("200".into()), "2001".into()));
         let m = s.moderation("200", "902");
         assert_eq!(m.in_voice.as_deref(), Some("2001"));
         assert!(m.mute && m.deafen && m.move_members);

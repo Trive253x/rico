@@ -44,6 +44,8 @@ const PROGRESS: Duration = Duration::from_millis(300);
 /// How far a panel comes down, and a smaller window comes from.
 const SLIDE: f32 = -22.0;
 const NEAR: f32 = 10.0;
+/// How far an incoming call comes from: above the window.
+const ABOVE: f32 = 110.0;
 /// The marker of a server under the mouse: size, at least.
 const MARKER: (f32, f32) = (3.0, 14.0);
 
@@ -599,6 +601,15 @@ pub fn drop_in<'a>(content: impl Into<Element<'a, Message>>, key: u64) -> Elemen
     let effect = Effect::Slide {
         from: -NEAR,
         top: -NEAR,
+    };
+    moving(content, effect, key)
+}
+
+/// A card at the top of the window, which comes down from outside of it.
+pub fn descend<'a>(content: impl Into<Element<'a, Message>>, key: u64) -> Element<'a, Message> {
+    let effect = Effect::Slide {
+        from: -ABOVE,
+        top: -ABOVE,
     };
     moving(content, effect, key)
 }

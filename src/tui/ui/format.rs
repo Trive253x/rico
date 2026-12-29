@@ -111,14 +111,13 @@ pub fn message_lines(msgs: &[Message], width: usize, ctx: &Ctx) -> Vec<Line<'sta
         }
         if body.is_empty() {
             let note = if m.kind == 0 {
-                crate::i18n::t("(empty message)", "(messaggio vuoto)")
+                crate::i18n::t("(empty message)", "(messaggio vuoto)").to_string()
+            } else if m.kind == crate::discord::models::CALL {
+                crate::text::call_note(m, ctx.me).0
             } else {
-                crate::i18n::t("(system message)", "(messaggio di sistema)")
+                crate::i18n::t("(system message)", "(messaggio di sistema)").to_string()
             };
-            body.push((
-                note.to_string(),
-                Style::new().fg(MUTED).add_modifier(Modifier::ITALIC),
-            ));
+            body.push((note, Style::new().fg(MUTED).add_modifier(Modifier::ITALIC)));
         }
 
         let last = body.len() - 1;

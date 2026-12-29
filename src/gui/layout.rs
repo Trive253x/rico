@@ -323,6 +323,13 @@ impl Gui {
                     } else if unread {
                         line = line.push(space::horizontal()).push(dot(pal::accent(), 6.0));
                     }
+                    if self.store.has_call(&id) {
+                        line = line.push(space::horizontal()).push(icons::icon(
+                            &icons::PHONE,
+                            14.0,
+                            pal::green(),
+                        ));
+                    }
                     let in_voice = self.voice.as_ref().is_some_and(|v| v.channel_id == id);
                     let press = if selectable {
                         Some(Message::OpenChannel(id.clone()))
@@ -377,7 +384,7 @@ impl Gui {
                                 .as_ref()
                                 .filter(|_| self.store.streaming.contains(&user_id))
                                 .map(|g| stream::StreamRef {
-                                    guild_id: g.clone(),
+                                    guild_id: Some(g.clone()),
                                     channel_id: id.clone(),
                                     user_id: user_id.clone(),
                                 });
@@ -403,8 +410,9 @@ impl Gui {
                                 .style(list_item(false));
                             let entry: Element<'_, Message> = match live {
                                 Some(s) => {
-                                    let preview = media::stream_key(&s.guild_id, &s.channel_id, &s.user_id)
-                                        .and_then(|k| self.hover_previews.get(&k));
+                                    let preview =
+                                        media::stream_key(s.guild_id.as_deref(), &s.channel_id, &s.user_id)
+                                            .and_then(|k| self.hover_previews.get(&k));
                                     let in_channel = self.voice.as_ref().is_some_and(|v| v.channel_id == id);
                                     let card = stream::hover_card(
                                         &self.store,
@@ -528,12 +536,7 @@ impl Gui {
 
         let voice_panel: Element<'_, Message> = match &self.voice {
             Some(v) => {
-                let name = self
-                    .store
-                    .channel_names
-                    .get(&v.channel_id)
-                    .cloned()
-                    .unwrap_or_else(|| t("voice channel", "canale vocale").into());
+                let name = self.store.voice_place(&v.channel_id);
                 let can_speak = self.store.can(&v.channel_id, permissions::SPEAK);
                 let can_stream = self.store.can(&v.channel_id, permissions::STREAM);
                 column![
