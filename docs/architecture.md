@@ -112,6 +112,7 @@ src/
 │   ├── golive.rs           our own stream: source picker, state, LIVE panel
 │   ├── icons.rs            line icons for the voice and stream controls (SVG)
 │   ├── ptt.rs              push-to-talk: keys in the window, system-wide hotkey
+│   ├── awake.rs            Windows keeps the screen on while a stream is watched
 │   ├── notify.rs           Windows notifications for new messages, their clicks
 │   └── voice.rs            voice state, panel with microphone and privacy code,
 │                           verification code card

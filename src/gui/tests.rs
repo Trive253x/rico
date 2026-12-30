@@ -1009,6 +1009,8 @@ fn watching_a_stream_in_the_demo() {
     let _ = gui.view();
     let _ = gui.update(Message::StreamVolumeStep(-1));
     assert!((volume(&gui).1 - 1.9).abs() < 1e-6, "a change unmutes");
+    // While it plays the screen is kept on; not for the notice of the end.
+    assert!(gui.screen_on.is_some());
     // Discord ends the stream: the view says so.
     let _ = gui.update(Message::Gateway(GatewayEvent::StreamDelete(
         serde_json::from_str(r#"{"stream_key": "guild:100:1021:901", "reason": "stream_full"}"#).unwrap(),
@@ -1020,6 +1022,7 @@ fn watching_a_stream_in_the_demo() {
     let _ = gui.view();
     // It stays on screen with why it ended, then closes by itself and the
     // status bar says so; we stay in the voice channel.
+    assert!(gui.screen_on.is_none());
     let _ = gui.update(Message::CloseEndedStreams);
     assert_eq!(gui.watching.len(), 1, "closed before it could be read");
     gui.watching.current_mut().unwrap().ended_at = std::time::Instant::now().checked_sub(watch::ENDED_SHOWN);

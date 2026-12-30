@@ -7,6 +7,7 @@
 
 mod anim;
 mod arrivals;
+mod awake;
 mod call;
 mod calls;
 mod chat;
@@ -860,6 +861,8 @@ pub struct Gui {
     voice_attempt: u64,
     /// The private call we are starting: its people ring once it is on.
     calling: Option<private_calls::Calling>,
+    /// The screen stays on: a stream is being watched.
+    screen_on: Option<awake::ScreenOn>,
     /// The conversations whose call we asked about in this session.
     calls_asked: std::collections::HashSet<String>,
     /// `session_id` from our last own voice state: Discord does not send it
@@ -1003,6 +1006,7 @@ impl Gui {
             voice: None,
             voice_attempt: 0,
             calling: None,
+            screen_on: None,
             calls_asked: std::collections::HashSet::new(),
             voice_session: None,
             profile: None,
@@ -1318,6 +1322,7 @@ impl Gui {
         self.sync_composer();
         self.sync_push_to_talk();
         self.sync_video_shown();
+        self.sync_screen_on();
         // Full screen belongs to the stream window: back to a window when it
         // closes, whatever closed it (Esc, hang up, the stream ending…).
         if self.fullscreen && self.watching.is_empty() {
@@ -1325,6 +1330,15 @@ impl Gui {
             return Task::batch([task, window_mode(window::Mode::Windowed)]);
         }
         task
+    }
+
+    /// While a stream plays nobody touches mouse and keyboard: Windows would
+    /// turn the screen off, then sleep.
+    fn sync_screen_on(&mut self) {
+        let watching = self.watching.any_live();
+        if watching != self.screen_on.is_some() {
+            self.screen_on = watching.then(awake::ScreenOn::new);
+        }
     }
 
     /// When the text was changed outside the editor (a name chosen from the
