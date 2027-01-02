@@ -85,6 +85,7 @@ in the top bar or on the login screen, or `--lang it`).
 | What Discord writes in a channel (joins, pins, boosts…) on one line; up arrow to edit the last message | ✅ from 0.24.0, tested in the demo |
 | Polls (voting, results), forwarded messages, voice messages (played in Rico), stickers | ✅ from 0.24.0, tested in the demo |
 | Blocking, ignoring, nicknames, notes; private groups; joining a server with an invite | ✅ from 0.24.0, tested in the demo |
+| Bots: buttons and menus under their messages, `/` commands with their options, forms | ✅ from 0.24.0, tested in the demo |
 | Animated avatars | ⏳ |
 | Demo mode without an account (`--demo`) | ✅ |
 | Windows installer and checks run locally before every release (`scripts/ci-local.ps1`) | ✅ |
@@ -190,7 +191,7 @@ The full list, in order and with the reasons, is in
 [docs/todo.md](docs/todo.md). In short:
 
 - **Features**: animated avatars;
-  creating threads, forums, pinning messages; sending stickers, polls and voice messages; bot commands; the webcam on
+  creating threads, forums, pinning messages; sending stickers, polls and voice messages; the webcam on
   Linux;
   server management; the terminal interface at the level of the
   graphical one.
@@ -276,6 +277,8 @@ In the GUI:
   choose, **Esc** closes it. The field shows `@name`; the message is sent
   with Discord's tag, so they get notified. A name typed by hand without
   choosing it stays plain text, as on Discord;
+- write **`/`** to see the bots' commands: arrows and Enter (or Tab) choose
+  one, Enter goes from one option to the next and then sends, Esc leaves it;
 - click a **mention**: `@person` opens their profile, `@role` the members
   with that role that Rico has loaded so far;
 - with the mouse over a message a small bar of icons appears (the name shows

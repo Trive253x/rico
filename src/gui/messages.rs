@@ -948,7 +948,8 @@ impl Gui {
                 if self.composer.is_empty() {
                     self.chosen.clear();
                 }
-                return self.refresh_mention();
+                let commands = self.refresh_commands();
+                return Task::batch([commands, self.refresh_mention()]);
             }
             Message::MentionChoose(i) => return self.choose_mention(i),
             Message::MentionChooseSelected => {
@@ -969,6 +970,11 @@ impl Gui {
                 let i = self.mention.as_ref().map_or(0, |p| p.selected);
                 return self.choose_mention(i);
             }
+            Message::Send if self.bots.listing() => {
+                return self.bot_update(bots::BotMsg::Pick(None));
+            }
+            // Never from behind a bot's form.
+            Message::Send if self.bots.filling() => {}
             Message::Send => return self.send(),
             Message::Sent { out, result } => match result {
                 Ok(m) => {

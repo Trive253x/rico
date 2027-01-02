@@ -1,5 +1,6 @@
 //! REST API client (history, sending messages, profile).
 
+use crate::discord::components::CommandIndex;
 use crate::discord::models::Invite;
 use std::fmt::{self, Write as _};
 use std::{sync::Arc, time::Duration};
@@ -657,6 +658,31 @@ impl Rest {
         )
         .await
         .map(drop)
+    }
+
+    /// The commands of the bots of a server, or of a private conversation
+    /// with a bot. Asked when one first writes `/` there.
+    pub async fn commands(&self, guild_id: Option<&str>, channel_id: &str) -> Result<CommandIndex> {
+        let (place, id) = guild_id.map_or(("channels", channel_id), |g| ("guilds", g));
+        if !crate::media::valid_id(id) {
+            bail!("invalid id");
+        }
+        let path = format!("/{place}/{id}/application-command-index");
+        let index: Value = self.call(Method::GET, &path, None).await?;
+        CommandIndex::read(&index).ok_or_else(|| {
+            anyhow::anyhow!(crate::i18n::t(
+                "Discord is preparing the list: try again shortly",
+                "Discord sta preparando l'elenco: riprova tra poco"
+            ))
+        })
+    }
+
+    /// Sends a bot what we clicked, wrote or filled in (only on an action of
+    /// the user). Sent once: twice could do the same thing twice.
+    pub async fn interact(&self, body: &Value) -> Result<()> {
+        self.call_once::<Value>(Method::POST, "/interactions", Some(body))
+            .await
+            .map(drop)
     }
 
     /// Blocks someone; a friend is no longer one.

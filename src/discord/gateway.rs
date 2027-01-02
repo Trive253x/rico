@@ -21,6 +21,7 @@ use tokio_tungstenite::{
 };
 use tracing::{debug, info, warn};
 
+use super::components::{self, BotAnswer, Form};
 use super::models::{
     CallDelete, CallUpdate, Channel, Guild, GuildDelete, GuildEmojisUpdate, GuildMemberUpdate,
     GuildMembersChunk, GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck,
@@ -92,6 +93,12 @@ pub enum GatewayEvent {
     /// protobuf, whole or only the changed fields.
     SettingsProto(SettingsProtoUpdate),
     /// A friend, friend request or block was added or changed.
+    /// A bot did not answer what we clicked or sent (its nonce).
+    BotFailed(String),
+    /// A bot opens a form.
+    BotForm(Box<Form>),
+    /// What a bot suggests for an option being written: nonce, name and value.
+    BotChoices(String, Vec<(String, serde_json::Value)>),
     /// Someone is in a private group (`true`) or no longer in it.
     Recipient(Box<RecipientEvent>, bool),
     RelationshipUpsert(Box<Relationship>),
@@ -691,6 +698,18 @@ fn dispatch<E: From<GatewayEvent>>(
         },
         "VOICE_SERVER_UPDATE" => match parse_event(name, d) {
             Some(v) => GatewayEvent::VoiceServer(v),
+            None => return Ok(()),
+        },
+        "INTERACTION_FAILURE" => match parse_event::<BotAnswer>(name, d) {
+            Some(a) => GatewayEvent::BotFailed(a.nonce),
+            None => return Ok(()),
+        },
+        "INTERACTION_MODAL_CREATE" => match parse_event(name, d) {
+            Some(f) => GatewayEvent::BotForm(Box::new(f)),
+            None => return Ok(()),
+        },
+        "APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE" => match parse_event::<BotAnswer>(name, d) {
+            Some(a) => GatewayEvent::BotChoices(a.nonce, components::read_choices(&a.choices)),
             None => return Ok(()),
         },
         "CHANNEL_RECIPIENT_ADD" | "CHANNEL_RECIPIENT_REMOVE" => match parse_event(name, d) {

@@ -591,3 +591,24 @@ Rico asks where an invite leads only when one looks at it (the official
 client asks for every invite on screen). Joining and making or changing a
 group are sent once: no new try after a 429, unlike the other requests, and a
 captcha is only reported.
+
+## Bots: buttons, commands, forms
+
+As known from community documentation and libraries; **not tried yet on
+Discord** (2027-01-02), only in the demo.
+
+- `POST /interactions`: `type` 2 a command, 3 a button or menu, 4 asking for
+  suggestions, 5 a form; with `application_id`, `channel_id`, `guild_id`, the
+  gateway's `session_id`, a `nonce` and `data`; for a button or menu also
+  `message_id` and `message_flags`. Sent once, never tried again.
+- Commands: `GET /guilds/{id}/application-command-index`, or
+  `/channels/{id}/…` in a private conversation with a bot. Rico asks the first
+  time `/` is written there. `default_member_permissions` says who sees one.
+- The answer comes as a normal message (flag 64: only we see it, 128: the bot
+  is still thinking), or with `INTERACTION_FAILURE`,
+  `INTERACTION_MODAL_CREATE` (a form) and
+  `APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE` (suggestions). Rico takes them
+  only with the `nonce` of something it sent: a bot cannot open a form by
+  itself.
+- Nothing is sent without a click or Enter, except the suggestions of an
+  option that has them, after a pause in the typing.

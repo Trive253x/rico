@@ -8,6 +8,7 @@
 mod anim;
 mod arrivals;
 mod awake;
+mod bots;
 mod call;
 mod calls;
 mod chat;
@@ -684,6 +685,8 @@ pub enum Message {
     CopyCode(String),
     /// Polls and voice messages.
     Special(specials::SpecialMsg),
+    /// Bots' buttons, menus, commands and forms.
+    Bot(bots::BotMsg),
     /// Blocking, nicknames, notes, groups and invites.
     Social(social::SocialMsg),
     /// The push-to-talk key held (`true`) or let go, anywhere.
@@ -955,6 +958,7 @@ pub struct Gui {
     revealed: std::collections::HashSet<String>,
     /// Votes being chosen, and the voice message being heard.
     specials: specials::Specials,
+    bots: bots::Bots,
     social: social::Social,
     /// The link waiting for "Open" or "Cancel".
     link_prompt: Option<crate::links::Link>,
@@ -1060,6 +1064,7 @@ impl Gui {
             noise_notice: false,
             revealed: std::collections::HashSet::new(),
             specials: specials::Specials::default(),
+            bots: bots::Bots::default(),
             social: social::Social::default(),
             link_prompt: None,
             update: updates::UpdateUi::default(),
@@ -1268,6 +1273,7 @@ impl Gui {
             || self.noise_notice
             || self.link_prompt.is_some()
             || self.social.window.is_some()
+            || self.bots.filling()
             || self.status_menu.is_some()
             || self.folder_editor.is_some()
             || self.golive_picker.is_some()
@@ -1391,6 +1397,7 @@ impl Gui {
             | Message::PasswordAnswer(..)
             | Message::Logout) => return self.handle_login(m),
             Message::Special(m) => return self.handle_special(m),
+            Message::Bot(m) => return self.bot_update(m),
             Message::Social(m) => return self.social_update(m),
             m @ (Message::History { .. }
             | Message::ComposerChanged(..)
@@ -1894,6 +1901,9 @@ impl Gui {
                 self.search.forget(&d.id);
                 self.store.delete_message(&d);
             }
+            GatewayEvent::BotFailed(nonce) => self.bot_failed(&nonce),
+            GatewayEvent::BotForm(f) => return self.bot_form(*f),
+            GatewayEvent::BotChoices(nonce, choices) => self.bots.suggested(&nonce, choices),
             GatewayEvent::Recipient(r, add) => self.store.group_person(&r.channel_id, r.user, add),
             GatewayEvent::RelationshipUpsert(r) => {
                 self.store.upsert_relationship(*r);
@@ -2023,6 +2033,7 @@ impl Gui {
             self.reacting = None;
             self.pending_files.clear();
             self.specials.clear();
+            self.bots.clear();
             // Tags chosen for another channel's people stay plain text.
             self.mention = None;
             self.chosen.clear();
@@ -2196,6 +2207,9 @@ impl Gui {
                 Some(window) => layers.push(window),
                 None => layers,
             };
+        }
+        if let Some(form) = bots::form_view(&self.bots).filter(|_| self.screen == Screen::Main) {
+            layers = layers.push(form);
         }
         if let Some(link) = self.link_prompt.as_ref().filter(|_| self.screen == Screen::Main) {
             layers = layers.push(chat::link_prompt_view(link));

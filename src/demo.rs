@@ -28,7 +28,7 @@ pub fn ready() -> Ready {
                 // permissions (Go Live included); we have no other role here.
                 "roles": [
                     // (and writing in threads).
-                    {"id": "100", "name": "@everyone", "position": 0, "permissions": "274881433152"},
+                    {"id": "100", "name": "@everyone", "position": 0, "permissions": "277028916800"},
                     {"id": "5", "name": "Maintainer", "color": 15105570, "position": 3},
                     {"id": "6", "name": "Contributor", "color": 3447003, "position": 2, "mentionable": true},
                     {"id": "7", "name": "Moderator", "color": 3066993, "position": 4}
@@ -90,7 +90,7 @@ pub fn ready() -> Ready {
                 // Our own server: the moderation of the user card can be tried here.
                 "owner_id": "900",
                 "roles": [
-                    {"id": "200", "name": "@everyone", "position": 0, "permissions": "3526208"},
+                    {"id": "200", "name": "@everyone", "position": 0, "permissions": "2151009856"},
                     {"id": "201", "name": "Admins", "color": 15844367, "position": 1}
                 ],
                 "members": [
@@ -104,7 +104,7 @@ pub fn ready() -> Ready {
             },
             {
                 "id": "300", "properties": {"name": "Gaming"},
-                "roles": [{"id": "300", "name": "@everyone", "position": 0, "permissions": "3526208"}],
+                "roles": [{"id": "300", "name": "@everyone", "position": 0, "permissions": "2151009856"}],
                 "channels": [{"id": "3001", "type": 0, "name": "lfg", "position": 0}]
             }
         ],
@@ -347,6 +347,8 @@ pub fn messages() -> Vec<(String, Vec<Message>)> {
         "Come here too: https://discord.gg/rust-it",
     ));
 
+    help.sort_by_key(|m| m.id.parse::<u64>().unwrap_or(0));
+
     let dm = vec![
         msg(70001, "5001", &giulia, 60, "Hi! Did you push the login branch?"),
         msg(70010, "5001", &me, 58, "Yes, the QR code is in too"),
@@ -511,6 +513,43 @@ pub fn gif_embed(content: &str) -> Option<Embed> {
     .ok()
 }
 
+/// A bot's commands.
+pub fn commands() -> crate::discord::components::CommandIndex {
+    let choice = |n: &str| json!({"name": n, "value": n});
+    crate::discord::components::CommandIndex::read(&json!({
+        "applications": [{"id": "960", "name": "Events"}, {"id": "961", "name": "Scores"}],
+        "application_commands": [
+            {"id": "1", "application_id": "960", "version": "1", "name": "join", "type": 1,
+             "description": "Join an event", "options": [
+                {"type": 3, "name": "event", "description": "Which one", "required": true},
+                {"type": 3, "name": "role", "description": "What you want to do", "required": true,
+                 "choices": [choice("Attack"), choice("Defence"), choice("Support")]},
+                {"type": 6, "name": "friend", "description": "Who comes with you"}]},
+            {"id": "2", "application_id": "960", "version": "1", "name": "calendar", "type": 1,
+             "description": "The next events"},
+            {"id": "4", "application_id": "960", "version": "1", "name": "propose", "type": 1,
+             "description": "Propose an event"},
+            {"id": "3", "application_id": "961", "version": "1", "name": "ranking", "type": 1,
+             "description": "This month's points"}
+        ]
+    }))
+    .unwrap_or_default()
+}
+
+/// A bot's form, as the answer to `nonce`.
+pub fn form(nonce: &str) -> crate::discord::components::Form {
+    serde_json::from_value(json!({
+        "id": "70", "nonce": nonce, "title": "Propose an event", "custom_id": "propose",
+        "application": {"id": "960", "name": "Events"},
+        "components": [
+            {"type": 1, "components": [{"type": 4, "custom_id": "game", "label": "Game", "style": 1}]},
+            {"type": 18, "id": 2, "label": "Notes", "component":
+                {"type": 4, "custom_id": "notes", "style": 2, "required": false}}
+        ]
+    }))
+    .expect("the demo form is well made")
+}
+
 /// Where any invite leads in the demo.
 pub fn invite(code: &str) -> crate::discord::models::Invite {
     serde_json::from_value(json!({
@@ -524,6 +563,8 @@ pub fn invite(code: &str) -> crate::discord::models::Invite {
 fn specials(giulia: &User, marco: &User) -> Vec<Message> {
     let expiry = (Local::now() + Duration::minutes(5 * 60 + 10)).to_rfc3339();
     let yesterday = (Local::now() - Duration::hours(26)).to_rfc3339();
+    let mut bot = user("960", "events", "Events");
+    bot.bot = true;
     let wave: String = "CxsvW4GdkV9LP3OPq5d7WzsrU3+fs4djPydHb5erk2tDLx87Z4ubeU8zIyc3GwsL".into();
     let all = [
         (
@@ -571,6 +612,37 @@ fn specials(giulia: &User, marco: &User) -> Vec<Message> {
                 {"id": DEMO_STICKER, "name": "Ferris", "format_type": 4}
             ]}),
         ),
+        (
+            61017,
+            0,
+            &bot,
+            json!({
+                "embeds": [{"type": "rich", "title": "Friday's event", "description": "Who comes? We start at 21:30.",
+                    "color": 0x00c5_9fe0}],
+                "components": [
+                    {"type": 1, "components": [
+                        {"type": 2, "style": 3, "label": "I'm in", "custom_id": "yes"},
+                        {"type": 2, "style": 2, "label": "Maybe", "custom_id": "maybe"},
+                        {"type": 2, "style": 4, "label": "I can't", "custom_id": "no"},
+                        {"type": 2, "style": 5, "label": "Site", "url": "https://example.com/event"}]},
+                    {"type": 1, "components": [{"type": 3, "custom_id": "role", "placeholder": "Choose your role",
+                        "options": [
+                            {"label": "Attack", "value": "a", "description": "2 places left"},
+                            {"label": "Defence", "value": "d", "description": "1 place left"},
+                            {"label": "Support", "value": "s", "description": "Full"}]}]}
+                ]
+            }),
+        ),
+        (
+            61018,
+            0,
+            &bot,
+            json!({
+                "content": "Done: you are in **Attack**.", "flags": 64,
+                "interaction": {"id": "5", "type": 2, "name": "join",
+                    "user": {"id": ME, "username": "tommaso", "global_name": "Tommaso"}}
+            }),
+        ),
     ];
     all.into_iter()
         .map(|(id, ago, who, mut more)| {
@@ -579,7 +651,7 @@ fn specials(giulia: &User, marco: &User) -> Vec<Message> {
             more["channel_id"] = json!(UNREAD_CHANNEL);
             more["timestamp"] = json!(ts);
             more["author"] = json!({"id": who.id, "username": who.username,
-                "global_name": who.global_name, "avatar": who.avatar});
+                "global_name": who.global_name, "avatar": who.avatar, "bot": who.bot});
             serde_json::from_value(more).unwrap()
         })
         .collect()

@@ -48,6 +48,8 @@ src/
 │   ├── member_list.rs      the member list of a server channel (op 37 ranges)
 │   ├── remote_auth.rs      QR login (RSA-OAEP + ticket)
 │   ├── password_login.rs   email and password login, two-factor code
+│   ├── components.rs       what bots send to click or fill in: buttons, menus,
+│   │                       forms, commands; limited in size when read
 │   ├── models.rs           data models, tolerant of missing fields
 │   └── voice/
 │       ├── mod.rs          connection to the voice server (voice gateway v8,
@@ -104,6 +106,7 @@ src/
 │   ├── compose.rs          reply, edit and delete bars, files to upload,
 │   │                       actions over the message under the mouse
 │   ├── mention.rs          the `@` list over the message field, tags on sending
+│   ├── bots.rs             buttons and menus of bots, `/` commands, forms
 │   ├── social.rs           blocking, nicknames, notes, private groups, invites
 │   ├── specials.rs         polls, voice messages, stickers, forwarded messages
 │   ├── selectable.rs       message text that can be selected and copied

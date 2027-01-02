@@ -1,5 +1,6 @@
 //! Discord protocol implementation.
 
+pub mod components;
 pub mod folders;
 pub mod gateway;
 pub mod member_list;

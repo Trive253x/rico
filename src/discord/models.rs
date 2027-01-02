@@ -4,6 +4,7 @@
 
 use std::cmp::Ordering;
 
+use super::components::{self, Component, Used};
 use serde::Deserialize;
 
 use crate::permissions::Overwrite;
@@ -50,6 +51,9 @@ pub struct User {
     pub banner: Option<String>,
     #[serde(default)]
     pub accent_color: Option<u32>,
+    /// A bot (`null` or missing = a person).
+    #[serde(default, deserialize_with = "lenient_bool")]
+    pub bot: bool,
 }
 
 impl User {
@@ -782,6 +786,17 @@ pub struct Message {
     pub sticker_items: Vec<Sticker>,
     #[serde(rename = "message_snapshots", default, deserialize_with = "de_forwarded")]
     pub forwarded: Option<Box<Self>>,
+    /// See [`components::EPHEMERAL`] and [`components::LOADING`].
+    #[serde(default, deserialize_with = "lenient_u64")]
+    pub flags: u64,
+    /// Buttons and menus of a bot.
+    #[serde(default, deserialize_with = "components::de")]
+    pub components: Vec<Component>,
+    #[serde(default)]
+    pub application_id: Option<String>,
+    /// The command this message answers to.
+    #[serde(default, deserialize_with = "used_or_none")]
+    pub interaction: Option<Box<Used>>,
     /// Only from the gateway, in servers: the author as a member.
     #[serde(default)]
     pub member: Option<GuildMember>,
@@ -790,6 +805,16 @@ pub struct Message {
 }
 
 impl Message {
+    /// Only we see it, and Discord forgets it.
+    pub fn is_ephemeral(&self) -> bool {
+        self.flags & components::EPHEMERAL != 0
+    }
+
+    /// A bot is still preparing it.
+    pub fn is_loading(&self) -> bool {
+        self.flags & components::LOADING != 0
+    }
+
     /// The message and the one it forwards, if any: both can hold pictures.
     pub fn with_forwarded(&self) -> impl Iterator<Item = &Self> {
         std::iter::once(self).chain(self.forwarded.as_deref())
@@ -1011,6 +1036,10 @@ pub struct EmbedMedia {
     pub height: Option<u32>,
 }
 
+fn used_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Box<Used>>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
+}
+
 /// `MESSAGE_UPDATE` may contain only the fields that changed.
 #[derive(Debug, Clone, Deserialize)]
 pub struct MessageUpdate {
@@ -1031,6 +1060,10 @@ pub struct MessageUpdate {
     /// The poll closed.
     #[serde(default, deserialize_with = "poll_or_none")]
     pub poll: Option<Box<Poll>>,
+    #[serde(default)]
+    pub flags: Option<u64>,
+    #[serde(default, deserialize_with = "components::de_some")]
+    pub components: Option<Vec<Component>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

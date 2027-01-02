@@ -58,6 +58,36 @@ impl Gui {
         {
             subs.push(on_escape!(Message::CloseCall));
         }
+        // The list of bots' commands, in the same way.
+        if self.bots.listing() {
+            use super::bots::BotMsg;
+            subs.push(event::listen_with(|event, _status, _window| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(named),
+                    ..
+                }) => match named {
+                    keyboard::key::Named::ArrowUp => Some(Message::Bot(BotMsg::Move(-1))),
+                    keyboard::key::Named::ArrowDown => Some(Message::Bot(BotMsg::Move(1))),
+                    keyboard::key::Named::Tab => Some(Message::Bot(BotMsg::Pick(None))),
+                    keyboard::key::Named::Escape => Some(Message::Bot(BotMsg::CloseList)),
+                    _ => None,
+                },
+                _ => None,
+            }));
+        }
+        if self.bots.writing() && !self.bots.filling() && self.social.window.is_none() {
+            subs.push(on_escape!(Message::Bot(super::bots::BotMsg::Cancel)));
+            if self.bots.bare() && self.link_prompt.is_none() {
+                subs.push(event::listen_with(|event, _status, _window| match event {
+                    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Named(keyboard::key::Named::Enter),
+                        repeat: false,
+                        ..
+                    }) => Some(Message::Bot(super::bots::BotMsg::Submit)),
+                    _ => None,
+                }));
+            }
+        }
         // The `@` list: the arrows move in it, Tab chooses, Esc closes it
         // (Enter chooses through the message box).
         if self.mention.as_ref().is_some_and(|p| !p.items.is_empty()) {
@@ -222,7 +252,9 @@ impl Gui {
         if self.role_view.is_some() {
             subs.push(on_escape!(Message::CloseRole));
         }
-        if self.social.window.is_some() {
+        if self.bots.filling() {
+            subs.push(on_escape!(Message::Bot(super::bots::BotMsg::FormClose)));
+        } else if self.social.window.is_some() {
             subs.push(on_escape!(Message::Social(super::social::SocialMsg::Close)));
         } else if self.profile.is_some() {
             subs.push(on_escape!(Message::CloseProfile));
