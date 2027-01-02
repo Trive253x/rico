@@ -7,6 +7,9 @@ choices marked **to decide** are the owner's.
 
 ## 0. First: Rico's limit is out of date
 
+**Done in 0.24.0** for accounts without Nitro: 20 MB per message. The limits
+of Nitro accounts are not used.
+
 Rico refuses more than **10 MiB in total per message**
 (`rest::MAX_UPLOAD_BYTES`, also in `gui/compose.rs` and
 `gui/messages.rs`). Discord changed its limits since then:

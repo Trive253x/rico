@@ -103,6 +103,7 @@ src/
 │   ├── compose.rs          reply, edit and delete bars, files to upload,
 │   │                       actions over the message under the mouse
 │   ├── mention.rs          the `@` list over the message field, tags on sending
+│   ├── specials.rs         polls, voice messages, stickers, forwarded messages
 │   ├── selectable.rs       message text that can be selected and copied
 │   ├── profile.rs          user profile card (account and server profile)
 │   ├── role.rs             role card from a role mention: its members
@@ -133,6 +134,7 @@ src/
 │   ├── mod.rs              audio format (Opus 48 kHz), conversion to devices
 │   ├── codec.rs            Opus encoder and decoder (the only file using libopus)
 │   ├── device.rs           microphone and speakers (cpal, Windows only)
+│   ├── clip.rs             plays a voice message (Opus in Ogg)
 │   ├── ring.rs             the ringtone of an incoming call, made in code
 │   ├── jitter.rs           jitter buffer per speaker and mixer (received voice)
 │   ├── process.rs          microphone clean-up on its own thread: echo

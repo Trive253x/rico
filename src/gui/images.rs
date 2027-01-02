@@ -48,6 +48,7 @@ impl Gui {
             Some(list) => list
                 .iter()
                 .rev()
+                .flat_map(DMessage::with_forwarded)
                 .flat_map(|m| {
                     // Hidden spoilers are downloaded only once shown.
                     let text_spoilers = chat::Spoilers::new(&m.id, "t", &self.revealed);
@@ -97,7 +98,15 @@ impl Gui {
                             });
                             thumb.into_iter().chain(image)
                         });
-                    attachments.chain(embeds).chain(cards).collect::<Vec<_>>()
+                    let stickers = m.sticker_items.iter().filter_map(|s| {
+                        let side = (specials::STICKER * self.scale) as u32;
+                        specials::sticker_source(s).map(|url| (url, (side, side)))
+                    });
+                    attachments
+                        .chain(embeds)
+                        .chain(cards)
+                        .chain(stickers)
+                        .collect::<Vec<_>>()
                 })
                 .take(MAX_IMAGES_PER_CHANNEL)
                 .collect::<Vec<_>>(),
@@ -286,7 +295,15 @@ impl Gui {
             }
         }
         if let Some(list) = self.store.messages.get(&channel_id) {
-            for m in list.iter().rev() {
+            for m in list.iter().rev().flat_map(DMessage::with_forwarded) {
+                let in_poll = m.poll.iter().flat_map(|p| &p.answers);
+                for e in in_poll.filter_map(|a| a.poll_media.emoji.as_ref()) {
+                    if let Some(id) = &e.id {
+                        let animated = e.animated;
+                        wanted.push((media::emoji_url(id, animated), SmallKind::Emoji { animated }));
+                        emojis += 1;
+                    }
+                }
                 for e in crate::text::custom_emojis(&m.content) {
                     wanted.push((
                         media::emoji_url(&e.id, e.animated),

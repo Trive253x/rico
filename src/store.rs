@@ -11,8 +11,8 @@ use crate::discord::folders::{GuildFolders, SettingsSnapshot, StatusSettings};
 use crate::discord::member_list::MemberList;
 use crate::discord::models::{
     cmp_snowflake, kind, Channel, Emoji, Guild, GuildEmoji, GuildEmojisUpdate, GuildMember,
-    GuildMemberUpdate, GuildMembersChunk, Message, MessageDelete, MessageUpdate, Reaction, ReactionEvent,
-    Ready, Role, TypingStart, User, UserProfile, VoiceState,
+    GuildMemberUpdate, GuildMembersChunk, Message, MessageDelete, MessageUpdate, Poll, PollCount, Reaction,
+    ReactionEvent, Ready, Role, TypingStart, User, UserProfile, VoiceState, VoteEvent,
 };
 use crate::discord::rest::HISTORY_PAGE;
 use crate::permissions::{self, Base};
@@ -671,6 +671,18 @@ impl Store {
             && self.is_active(channel_id)
     }
 
+    /// Our last message in the channel, among those shown, if we can edit it.
+    pub fn last_editable(&self, channel_id: &str) -> Option<String> {
+        let me = self.me_id()?;
+        let last = self
+            .messages
+            .get(channel_id)?
+            .iter()
+            .rev()
+            .find(|m| m.author.id == me && matches!(m.kind, 0 | 19))?;
+        self.can_edit(channel_id, &last.id).then(|| last.id.clone())
+    }
+
     /// A message of ours we can delete. Messages of others need
     /// `MANAGE_MESSAGES` and are not offered.
     pub fn can_delete(&self, channel_id: &str, message_id: &str) -> bool {
@@ -1248,6 +1260,13 @@ impl Store {
         if u.call.is_some() {
             m.call = u.call;
         }
+        if let Some(mut poll) = u.poll {
+            // An update for something else can leave the votes out.
+            if poll.results.is_none() {
+                poll.results = m.poll.take().and_then(|p| p.results);
+            }
+            m.poll = Some(poll);
+        }
     }
 
     pub fn delete_message(&mut self, d: &MessageDelete) {
@@ -1260,6 +1279,79 @@ impl Store {
         self.messages
             .get_mut(channel_id)
             .and_then(|l| l.iter_mut().rev().find(|m| m.id == message_id))
+    }
+
+    /// A vote in a poll, ours or not.
+    pub fn vote(&mut self, v: &VoteEvent, add: bool) {
+        let mine = self.me_id() == Some(v.user_id.as_str());
+        let Some(poll) = self
+            .find_message_mut(&v.channel_id, &v.message_id)
+            .and_then(|m| m.poll.as_mut())
+            .filter(|p| p.answers.iter().any(|a| a.answer_id == v.answer_id))
+        else {
+            return;
+        };
+        let counts = &mut poll.results.get_or_insert_default().answer_counts;
+        // An answer nobody had voted is not in the list.
+        let i = counts.iter().position(|c| c.id == v.answer_id);
+        let i = i.unwrap_or_else(|| {
+            counts.push(PollCount {
+                id: v.answer_id,
+                count: 0,
+                me_voted: false,
+            });
+            counts.len() - 1
+        });
+        let c = &mut counts[i];
+        // Ours can already be counted: a vote counts once.
+        if mine && c.me_voted == add {
+            return;
+        }
+        c.count = if add {
+            c.count + 1
+        } else {
+            c.count.saturating_sub(1)
+        };
+        if mine {
+            c.me_voted = add;
+        }
+    }
+
+    /// Our vote without the gateway (demo).
+    pub fn local_vote(&mut self, channel_id: &str, message_id: &str, answers: &[u32]) {
+        let (Some(me), Some(poll)) = (
+            self.me_id().map(str::to_string),
+            self.find_message(channel_id, message_id)
+                .and_then(|m| m.poll.clone()),
+        ) else {
+            return;
+        };
+        for a in &poll.answers {
+            let ev = VoteEvent {
+                user_id: me.clone(),
+                channel_id: channel_id.to_string(),
+                message_id: message_id.to_string(),
+                answer_id: a.answer_id,
+            };
+            self.vote(&ev, answers.contains(&a.answer_id));
+        }
+    }
+
+    /// The poll of a message of the open channel.
+    pub fn open_poll(&self, message_id: &str) -> Option<&Poll> {
+        self.find_message(self.current.as_deref()?, message_id)?
+            .poll
+            .as_deref()
+    }
+
+    /// We can vote: a poll still open, in a channel whose history we read.
+    pub fn can_vote(&self, channel_id: &str, message_id: &str) -> bool {
+        self.is_active(channel_id)
+            && self.can_read_history(channel_id)
+            && self
+                .find_message(channel_id, message_id)
+                .and_then(|m| m.poll.as_ref())
+                .is_some_and(|p| !p.is_over(chrono::Local::now()))
     }
 
     pub fn reaction_add(&mut self, ev: &ReactionEvent) {
@@ -1784,6 +1876,46 @@ mod tests {
         s.me = None;
         assert!(!s.can_edit("1001", "60007"));
         assert!(!s.can_delete("1001", "60007"));
+    }
+
+    #[test]
+    fn votes_in_a_poll() {
+        let mut s = Store::demo();
+        let (channel, id) = (crate::demo::UNREAD_CHANNEL, "61010");
+        let votes = |s: &Store| {
+            let p = s.find_message(channel, id).unwrap().poll.clone().unwrap();
+            [1, 2, 3].map(|a| p.votes(a))
+        };
+        assert!(s.can_vote(channel, id));
+        assert!(!s.can_vote(channel, "61004") && !s.can_vote("999", id));
+        assert_eq!(votes(&s), [(4, false), (3, false), (0, false)]);
+        s.local_vote(channel, id, &[3]);
+        // The same vote arriving again counts once.
+        s.local_vote(channel, id, &[3]);
+        assert_eq!(votes(&s), [(4, false), (3, false), (1, true)]);
+        s.local_vote(channel, id, &[]);
+        assert_eq!(votes(&s)[2], (0, false));
+        let mut ev: VoteEvent = serde_json::from_value(serde_json::json!({
+            "user_id": "901", "channel_id": channel, "message_id": id, "answer_id": 2
+        }))
+        .unwrap();
+        s.vote(&ev, true);
+        assert_eq!(votes(&s)[1], (4, false));
+        // An answer that is not there is not added.
+        ev.answer_id = 77;
+        s.vote(&ev, true);
+        // An update without the votes keeps them; one that closes it, closes it.
+        let update = |poll: serde_json::Value| -> MessageUpdate {
+            serde_json::from_value(serde_json::json!({"id": id, "channel_id": channel, "poll": poll}))
+                .unwrap()
+        };
+        let answers = serde_json::json!([{"answer_id": 1}, {"answer_id": 2}, {"answer_id": 3}]);
+        s.update_message(update(serde_json::json!({"answers": answers})));
+        assert_eq!(votes(&s)[1], (4, false));
+        s.update_message(update(
+            serde_json::json!({"answers": answers, "results": {"is_finalized": true}}),
+        ));
+        assert!(!s.can_vote(channel, id));
     }
 
     #[test]

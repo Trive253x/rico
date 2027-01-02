@@ -42,8 +42,9 @@ pub const HISTORY_PAGE: usize = 50;
 /// Most files in one message (Discord's limit).
 pub const MAX_UPLOAD_FILES: usize = 10;
 /// Most bytes of all the files of one message: Discord's limit without Nitro
-/// (10 MiB). Bigger uploads are refused here, before reading them.
-pub const MAX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024;
+/// (20 MB a file since August 2026, here for the whole message). Bigger uploads
+/// are refused here, before reading them.
+pub const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024;
 /// Longest message text Discord accepts without Nitro.
 pub const MAX_MESSAGE_CHARS: usize = 2000;
 
@@ -741,6 +742,21 @@ impl Rest {
         .await
         .map(|_| ())
     }
+
+    /// Votes in a poll; no answers take our vote away.
+    pub async fn vote(&self, channel_id: &str, message_id: &str, answers: &[u32]) -> Result<()> {
+        if !crate::media::valid_id(channel_id) || !crate::media::valid_id(message_id) {
+            bail!("invalid id");
+        }
+        let answers: Vec<String> = answers.iter().map(u32::to_string).collect();
+        self.call::<serde::de::IgnoredAny>(
+            Method::PUT,
+            &format!("/channels/{channel_id}/polls/{message_id}/answers/@me"),
+            Some(&json!({ "answer_ids": answers })),
+        )
+        .await
+        .map(|_| ())
+    }
 }
 
 fn check_length(content: &str) -> Result<()> {
@@ -770,8 +786,8 @@ fn message_payload(channel_id: &str, out: &Outgoing) -> Result<Value> {
     let total: u64 = out.files.iter().map(|f| f.bytes.len() as u64).sum();
     if total > MAX_UPLOAD_BYTES {
         bail!(crate::i18n::t(
-            "The files are bigger than 10 MB.",
-            "I file superano i 10 MB."
+            "The files are bigger than 20 MB.",
+            "I file superano i 20 MB."
         ));
     }
     let mut body = json!({

@@ -93,11 +93,23 @@ pub fn message_lines(msgs: &[Message], width: usize, ctx: &Ctx) -> Vec<Line<'sta
             let line: String = line.chars().take(body_width.saturating_sub(1)).collect();
             body.push((line, Style::new().fg(MUTED).add_modifier(Modifier::ITALIC)));
         }
-        let text = render_content(&m.content, ctx);
+        let system = crate::text::system_note(m);
+        let text = if system.is_some() {
+            String::new()
+        } else {
+            render_content(&m.content, ctx)
+        };
         if !text.is_empty() {
             body.extend(wrap(&text, body_width).into_iter().map(|l| (l, text_style)));
         }
-        for a in &m.attachments {
+        if let Some(note) = crate::text::special_note(m, ctx) {
+            body.extend(
+                wrap(&note, body_width)
+                    .into_iter()
+                    .map(|l| (l, Style::new().fg(ACCENT))),
+            );
+        }
+        for a in m.attachments.iter().filter(|a| !a.is_voice()) {
             body.push((format!("📎 {}", a.filename), Style::new().fg(ACCENT)));
         }
         if !m.reactions.is_empty() {
@@ -110,7 +122,9 @@ pub fn message_lines(msgs: &[Message], width: usize, ctx: &Ctx) -> Vec<Line<'sta
             body.push((line, Style::new().fg(MUTED)));
         }
         if body.is_empty() {
-            let note = if m.kind == 0 {
+            let note = if let Some(note) = system {
+                note
+            } else if m.kind == 0 {
                 crate::i18n::t("(empty message)", "(messaggio vuoto)").to_string()
             } else if m.kind == crate::discord::models::CALL {
                 crate::text::call_note(m, ctx.me).0

@@ -380,19 +380,8 @@ pub(super) fn message_line<'a>(
 ) -> Element<'a, Message> {
     let (note, missed) = crate::text::call_note(m, me);
     let colour = if missed { pal::red() } else { pal::green() };
-    let note = text(note).size(13).shaping(Shaping::Advanced);
-    row![
-        container(icons::icon(&icons::PHONE, 16.0, colour)).center_x(32),
-        row![
-            note.color(if missed { pal::red() } else { pal::muted() }),
-            text(time).size(11).color(pal::muted()),
-        ]
-        .spacing(8)
-        .align_y(Vertical::Center),
-    ]
-    .spacing(AUTHOR_GAP + NAME_PAD)
-    .align_y(Vertical::Center)
-    .into()
+    let text_colour = if missed { pal::red() } else { pal::muted() };
+    super::chat::note_line(&icons::PHONE, colour, note, text_colour, time)
 }
 
 fn call_result(result: anyhow::Result<()>) -> Message {

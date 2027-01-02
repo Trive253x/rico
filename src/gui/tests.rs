@@ -145,6 +145,32 @@ fn no_reply_where_we_cannot_write() {
 }
 
 #[test]
+fn voting_in_the_demo() {
+    use specials::SpecialMsg as S;
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel(crate::demo::UNREAD_CHANNEL.into()));
+    let id = || "61010".to_string();
+    let votes = |gui: &Gui| {
+        let p = gui.store.open_poll("61010").unwrap();
+        [1, 2].map(|a| p.votes(a))
+    };
+    // Nothing picked: nothing is voted.
+    let _ = gui.update(Message::Special(S::Vote(id(), true)));
+    assert_eq!(votes(&gui), [(4, false), (3, false)]);
+    // One answer only: the second takes the place of the first.
+    for answer in [1, 2] {
+        let message_id = id();
+        let _ = gui.update(Message::Special(S::Pick { message_id, answer }));
+        let _ = gui.view();
+    }
+    let _ = gui.update(Message::Special(S::Vote(id(), true)));
+    assert_eq!(votes(&gui), [(4, false), (4, true)]);
+    let _ = gui.view();
+    let _ = gui.update(Message::Special(S::Vote(id(), false)));
+    assert_eq!(votes(&gui), [(4, false), (3, false)]);
+}
+
+#[test]
 fn edit_and_delete_our_messages_in_the_demo() {
     let mut gui = demo();
     let _ = gui.update(Message::ComposerChanged("draft".into()));
@@ -2204,7 +2230,7 @@ fn message_box_keys() {
         text: None,
         status: Status::Focused { is_hovered: false },
     };
-    let keys = compose::key_binding(false);
+    let keys = compose::key_binding(false, None);
     assert!(matches!(
         keys(press(key::Named::Enter, Modifiers::empty())),
         Some(Binding::Custom(Message::Send))
@@ -2218,8 +2244,18 @@ fn message_box_keys() {
         keys(press(key::Named::ArrowUp, Modifiers::empty())),
         Some(Binding::Move(_))
     ));
+    // In an empty box, with a message of ours to edit.
+    let keys_mine = compose::key_binding(false, Some("1".into()));
+    assert!(matches!(
+        keys_mine(press(key::Named::ArrowUp, Modifiers::empty())),
+        Some(Binding::Custom(Message::StartEdit(id))) if id == "1"
+    ));
+    assert!(matches!(
+        keys_mine(press(key::Named::ArrowUp, Modifiers::SHIFT)),
+        Some(Binding::Select(_))
+    ));
     // With the `@` list open the arrows and Tab belong to the list.
-    let keys = compose::key_binding(true);
+    let keys = compose::key_binding(true, Some("1".into()));
     assert!(keys(press(key::Named::ArrowUp, Modifiers::empty())).is_none());
     assert!(keys(press(key::Named::Tab, Modifiers::empty())).is_none());
     assert!(matches!(

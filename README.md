@@ -82,6 +82,8 @@ in the top bar or on the login screen, or `--lang it`).
 | Friends: online and all (with status and activity), friend requests received and sent (accept, decline, cancel), blocked people (unblock), sending a request by username | ✅ from 0.18.0, tested in the demo |
 | Previews of normal links (site, title, text, picture) and bots' "card" messages (colour, author, fields, footer), only through Discord's servers, opened in the browser with a click (after asking); spoilers in text, pictures and links, shown with a click | ✅ from 0.20.0, tested in the demo |
 | Formatting of messages and cards: bold, italic, underline, strikethrough, headings, lists, quotes, small text, code (with a Copy button), links with a name; links in the text open after asking | ✅ from 0.24.0, tested in the demo |
+| What Discord writes in a channel (joins, pins, boosts…) on one line; up arrow to edit the last message | ✅ from 0.24.0, tested in the demo |
+| Polls (voting, results), forwarded messages, voice messages (played in Rico), stickers | ✅ from 0.24.0, tested in the demo |
 | Animated avatars | ⏳ |
 | Demo mode without an account (`--demo`) | ✅ |
 | Windows installer and checks run locally before every release (`scripts/ci-local.ps1`) | ✅ |
@@ -188,7 +190,7 @@ The full list, in order and with the reasons, is in
 
 - **Features**: animated avatars; blocking people, nicknames for
   friends, invites;
-  creating threads, forums, pinning messages; stickers and bot commands; the webcam on
+  creating threads, forums, pinning messages; sending stickers, polls and voice messages; bot commands; the webcam on
   Linux;
   server management; the terminal interface at the level of the
   graphical one.
@@ -305,7 +307,7 @@ In the GUI:
   sends nothing: do that action once in the official client;
 - **drag files** onto the window, or use the **paperclip** left of the
   message field, to attach them to the next message (at most 10 files and
-  10 MB); they are sent only when you press Send;
+  20 MB); they are sent only when you press Send;
 - a click on **your name** at the bottom left opens your status: online,
   idle, do not disturb or invisible, and a custom status with when it should
   go away. Both are saved on your Discord account, so every device shows

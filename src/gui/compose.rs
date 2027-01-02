@@ -65,8 +65,12 @@ pub const MAX_HEIGHT: f32 = 220.0;
 /// Keys in the message box, as on Discord: Enter sends (or chooses in the
 /// `@` list), Shift+Enter starts a new line. With the `@` list open, the
 /// arrows, Tab and Esc belong to the list (handled outside the box); Esc
-/// never takes the focus away from the box.
-pub fn key_binding(mention_open: bool) -> impl Fn(KeyPress) -> Option<Binding<Message>> {
+/// never takes the focus away from the box. In an empty box the up arrow
+/// edits our last message, `last_mine`.
+pub fn key_binding(
+    mention_open: bool,
+    last_mine: Option<String>,
+) -> impl Fn(KeyPress) -> Option<Binding<Message>> {
     move |press: KeyPress| {
         if !matches!(press.status, Status::Focused { .. }) {
             return None;
@@ -76,6 +80,9 @@ pub fn key_binding(mention_open: bool) -> impl Fn(KeyPress) -> Option<Binding<Me
             Key::Named(Named::Enter) => Some(Binding::Custom(Message::Send)),
             Key::Named(Named::Escape) => None,
             Key::Named(Named::ArrowUp | Named::ArrowDown | Named::Tab) if mention_open => None,
+            Key::Named(Named::ArrowUp) if last_mine.is_some() && press.modifiers.is_empty() => last_mine
+                .clone()
+                .map(|id| Binding::Custom(Message::StartEdit(id))),
             _ => Binding::from_key_press(press),
         }
     }
@@ -95,8 +102,8 @@ pub async fn read_file(path: PathBuf, room: u64) -> Result<PendingFile, String> 
         .map_or_else(|| "file".to_string(), |n| rest::upload_name(&n.to_string_lossy()));
     let too_big = || {
         tf!(
-            "{name} is too big: at most 10 MB per message.",
-            "{name} è troppo grande: al massimo 10 MB per messaggio."
+            "{name} is too big: at most 20 MB per message.",
+            "{name} è troppo grande: al massimo 20 MB per messaggio."
         )
     };
     let meta = tokio::fs::metadata(&path)
@@ -146,7 +153,7 @@ pub fn room_for_one_more(files: &[PendingFile]) -> Result<u64, String> {
     }
     let room = MAX_UPLOAD_BYTES.saturating_sub(pending_bytes(files));
     if room == 0 {
-        return Err(t("The files are bigger than 10 MB.", "I file superano i 10 MB.").into());
+        return Err(t("The files are bigger than 20 MB.", "I file superano i 20 MB.").into());
     }
     Ok(room)
 }

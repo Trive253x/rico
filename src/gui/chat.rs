@@ -1,7 +1,7 @@
 //! The open conversation: the message list, each message's body (text, emojis, mentions, previews, replies) and the composer area.
 
 use super::*;
-use crate::discord::models::{CALL, THREAD_CREATED, THREAD_STARTER};
+use crate::discord::models::{CALL, PINNED, THREAD_CREATED, THREAD_STARTER};
 use iced::widget::column;
 use std::collections::HashSet;
 
@@ -297,7 +297,10 @@ impl Gui {
                     .placeholder(placeholder)
                     .on_action(Message::ComposerAction)
                     .key_binding(compose::key_binding(
-                        self.mention.as_ref().is_some_and(|p| !p.items.is_empty())
+                        self.mention.as_ref().is_some_and(|p| !p.items.is_empty()),
+                        (self.composer.is_empty() && self.editing.is_none())
+                            .then(|| self.store.last_editable(&channel_id))
+                            .flatten(),
                     ))
                     .height(Length::Shrink)
                     .max_height(compose::MAX_HEIGHT)
@@ -388,9 +391,12 @@ impl Gui {
                 m,
                 &ctx,
                 &self.settings,
-                &self.previews,
-                &self.small_images,
-                &self.revealed,
+                Shown {
+                    previews: &self.previews,
+                    small_images: &self.small_images,
+                    revealed: &self.revealed,
+                    specials: &self.specials,
+                },
                 toggle_reactions,
             );
             // The thread started from this message, or that it announces.
@@ -409,8 +415,16 @@ impl Gui {
                 .map(|t| t.format(self.settings.time_format()).to_string())
                 .unwrap_or_default();
 
+            let system = crate::text::system_note(m);
             let inner: Element<'a, Message> = if m.kind == CALL {
                 private_calls::message_line(m, self.store.me_id(), time)
+            } else if let Some(note) = &system {
+                let icon = if m.kind == PINNED {
+                    &icons::PIN
+                } else {
+                    &icons::PEOPLE
+                };
+                note_line(icon, pal::muted(), note.clone(), pal::muted(), time)
             } else if self.settings.compact {
                 // One line: time, name, text; no avatar.
                 let name = self.store.name_in(guild, &m.author);
@@ -572,7 +586,7 @@ impl Gui {
             ));
 
             // The next message has its author above it.
-            prev_author = (m.kind != CALL).then_some(m.author.id.as_str());
+            prev_author = (m.kind != CALL && system.is_none()).then_some(m.author.id.as_str());
             prev_time = ts;
             prev_day = day;
         }
@@ -701,15 +715,52 @@ pub(super) fn reply_preview<'a>(
         .into()
 }
 
+/// Something that happened (a call, someone who joined): on one line, without
+/// a picture.
+pub(super) fn note_line<'a>(
+    icon: &std::sync::LazyLock<iced::widget::svg::Handle>,
+    icon_colour: iced::Color,
+    note: String,
+    colour: iced::Color,
+    time: String,
+) -> Element<'a, Message> {
+    row![
+        container(icons::icon(icon, 16.0, icon_colour)).center_x(32),
+        row![
+            text(note).size(13).color(colour).shaping(Shaping::Advanced),
+            text(time).size(11).color(pal::muted()),
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(AUTHOR_GAP + NAME_PAD)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+/// What the messages are drawn with: the pictures there are, and what was
+/// done with each message.
+#[derive(Clone, Copy)]
+pub(super) struct Shown<'a> {
+    previews: &'a HashMap<String, Preview>,
+    small_images: &'a HashMap<String, Preview>,
+    revealed: &'a HashSet<String>,
+    specials: &'a specials::Specials,
+}
+
 pub(super) fn message_body<'a>(
     m: &DMessage,
     ctx: &Ctx,
     prefs: &Settings,
-    previews: &'a HashMap<String, Preview>,
-    small_images: &'a HashMap<String, Preview>,
-    revealed: &HashSet<String>,
-    toggle_reactions: bool,
+    shown: Shown<'a>,
+    interactive: bool,
 ) -> Element<'a, Message> {
+    let Shown {
+        previews,
+        small_images,
+        revealed,
+        specials,
+    } = shown;
     let mut col = Column::new().spacing(6);
     let text_spoilers = Spoilers::new(&m.id, "t", revealed);
     // Without images, embeds are not shown (their link stays in the text).
@@ -723,7 +774,9 @@ pub(super) fn message_body<'a>(
         .iter()
         .any(|e| e.link.as_deref() == Some(m.content.trim()) && !m.content.trim().is_empty());
 
-    if !m.content.is_empty() && !only_link {
+    if let Some(note) = crate::text::system_note(m) {
+        col = col.push(text(note).size(13).color(pal::muted()).shaping(Shaping::Advanced));
+    } else if !m.content.is_empty() && !only_link {
         col = col.push(rich_blocks(
             blocks(&m.content, ctx),
             m.edited_timestamp.is_some(),
@@ -732,7 +785,12 @@ pub(super) fn message_body<'a>(
             &text_spoilers,
             14.0,
         ));
-    } else if m.attachments.is_empty() && m.embeds.is_empty() {
+    } else if m.attachments.is_empty()
+        && m.embeds.is_empty()
+        && m.sticker_items.is_empty()
+        && m.poll.is_none()
+        && m.forwarded.is_none()
+    {
         let note = if m.kind == 0 {
             t("(empty message)", "(messaggio vuoto)")
         } else if m.kind == THREAD_STARTER {
@@ -746,7 +804,24 @@ pub(super) fn message_body<'a>(
         col = col.push(text(note).size(13).color(pal::muted()));
     }
 
+    if let Some(f) = &m.forwarded {
+        let body = message_body(f, ctx, prefs, shown, false);
+        let from = m.message_reference.as_ref().and_then(|r| r.channel_id.as_ref());
+        let from = from.and_then(|id| ctx.channels.get(id)).map(String::as_str);
+        col = col.push(specials::forwarded_view(f, from, body));
+    }
+    if let Some(p) = &m.poll {
+        col = col.push(specials::poll_view(&m.id, p, specials, small_images, interactive));
+    }
+    for s in &m.sticker_items {
+        col = col.push(specials::sticker_view(s, previews, prefs.show_images));
+    }
+
     for a in &m.attachments {
+        if a.is_voice() {
+            col = col.push(specials::voice_view(a, specials));
+            continue;
+        }
         let spoiler = Spoilers::new(&m.id, &format!("a{}", a.id), revealed);
         if a.is_image() && prefs.show_images {
             if a.is_spoiler() && spoiler.hidden(0) {
@@ -866,7 +941,7 @@ pub(super) fn message_body<'a>(
                     .shaping(Shaping::Advanced)
                     .into(),
             };
-            let toggle = toggle_reactions.then(|| Message::React {
+            let toggle = interactive.then(|| Message::React {
                 message_id: m.id.clone(),
                 emoji: re.emoji.clone(),
                 add: !re.me,
@@ -1017,7 +1092,7 @@ pub(super) fn rich_blocks<'a>(
 }
 
 /// Quoted lines, with a bar as tall as they are on the left.
-fn quote_view(lines: Column<'_, Message>) -> Element<'_, Message> {
+pub(super) fn quote_view(lines: Column<'_, Message>) -> Element<'_, Message> {
     let bar = container(Space::new().width(4).height(Length::Fill)).style(|_| {
         container::Style::default()
             .background(pal::border())

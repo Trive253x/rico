@@ -94,6 +94,10 @@ impl Gui {
         };
         let body = if !self.settings.notification_text {
             t("New message", "Nuovo messaggio").to_string()
+        } else if let Some(note) = crate::text::system_note(m) {
+            note
+        } else if let Some(note) = crate::text::special_note(m, &self.store.text_ctx(Some(&m.channel_id))) {
+            notify::short(&note)
         } else if m.content.trim().is_empty() {
             if m.attachments.is_empty() {
                 t("Sent a message", "Ha inviato un messaggio").to_string()
@@ -1086,7 +1090,7 @@ impl Gui {
                         Ok(room) if f.bytes.len() as u64 <= room => self.pending_files.push(f),
                         Ok(_) => {
                             self.status = Some((
-                                t("The files are bigger than 10 MB.", "I file superano i 10 MB.").into(),
+                                t("The files are bigger than 20 MB.", "I file superano i 20 MB.").into(),
                                 true,
                             ));
                         }

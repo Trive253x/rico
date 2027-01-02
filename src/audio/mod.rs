@@ -5,6 +5,7 @@
 //! own rate and channel count happens here, outside the device callbacks, so
 //! that the callbacks only copy samples.
 
+pub mod clip;
 pub mod codec;
 pub mod device;
 pub mod dpdfnet;
