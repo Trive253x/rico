@@ -253,7 +253,10 @@ impl Store {
     /// not ours, not muted, and what the channel notifies. Whether the
     /// window is looking at it is up to the interface.
     pub fn should_notify(&self, m: &Message) -> bool {
-        if self.me_id() == Some(m.author.id.as_str()) || self.is_muted(&m.channel_id) {
+        if self.me_id() == Some(m.author.id.as_str())
+            || self.is_muted(&m.channel_id)
+            || self.is_hidden(&m.author.id)
+        {
             return false;
         }
         if !self.can(&m.channel_id, permissions::VIEW_CHANNEL) {

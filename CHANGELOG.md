@@ -35,6 +35,15 @@ brackets are pull requests.
   only when you press play, from Discord.
 - **Forwarded messages** show what was forwarded, from where and when, and
   **stickers** their picture. All of these were "(empty message)".
+- **Blocking and ignoring** people from their right-click menu: their
+  messages are hidden behind a line with Show, and make no notification nor
+  unread mark.
+- **Nickname** for a friend and a **note** about anyone, in their profile:
+  only you see them.
+- **Private groups**: making one with your friends, adding and removing
+  people, its name, leaving it; who is in it shows on the right.
+- **Joining a server** with an invite: the "+" in the server column, or Look
+  under an invite in the chat. Rico shows which server it is before joining.
 - What Discord writes in a channel (someone joined, pinned a message,
   boosted the server, left the group…) is said on one line instead of
   "(system message)".

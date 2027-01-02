@@ -24,9 +24,9 @@ use tracing::{debug, info, warn};
 use super::models::{
     CallDelete, CallUpdate, Channel, Guild, GuildDelete, GuildEmojisUpdate, GuildMemberUpdate,
     GuildMembersChunk, GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck,
-    MessageDelete, MessageDeleteBulk, MessageUpdate, PresenceUpdate, ReactionEvent, Ready, Relationship,
-    StreamCreate, StreamDelete, StreamServerUpdate, ThreadList, ThreadMember, ThreadMembersUpdate,
-    TypingStart, VoiceServerUpdate, VoiceState, VoteEvent,
+    MessageDelete, MessageDeleteBulk, MessageUpdate, PresenceUpdate, ReactionEvent, Ready, RecipientEvent,
+    Relationship, StreamCreate, StreamDelete, StreamServerUpdate, ThreadList, ThreadMember,
+    ThreadMembersUpdate, TypingStart, VoiceServerUpdate, VoiceState, VoteEvent,
 };
 use super::{send_json, tick_opt, zlib::ZlibStream};
 
@@ -92,6 +92,8 @@ pub enum GatewayEvent {
     /// protobuf, whole or only the changed fields.
     SettingsProto(SettingsProtoUpdate),
     /// A friend, friend request or block was added or changed.
+    /// Someone is in a private group (`true`) or no longer in it.
+    Recipient(Box<RecipientEvent>, bool),
     RelationshipUpsert(Box<Relationship>),
     /// A relationship ended (the person's ID).
     RelationshipRemove(String),
@@ -689,6 +691,10 @@ fn dispatch<E: From<GatewayEvent>>(
         },
         "VOICE_SERVER_UPDATE" => match parse_event(name, d) {
             Some(v) => GatewayEvent::VoiceServer(v),
+            None => return Ok(()),
+        },
+        "CHANNEL_RECIPIENT_ADD" | "CHANNEL_RECIPIENT_REMOVE" => match parse_event(name, d) {
+            Some(r) => GatewayEvent::Recipient(Box::new(r), name == "CHANNEL_RECIPIENT_ADD"),
             None => return Ok(()),
         },
         "CALL_CREATE" => match parse_event(name, d) {

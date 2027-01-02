@@ -253,6 +253,8 @@ fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             let lines = match app.store.messages.get(&channel_id) {
                 Some(list) => {
                     let ctx = app.store.text_ctx(Some(&channel_id));
+                    // Blocked and ignored people's are left out.
+                    let list = list.iter().filter(|m| !app.store.is_hidden(&m.author.id));
                     format::message_lines(list, inner.width as usize, &ctx)
                 }
                 None => Vec::new(),

@@ -21,6 +21,7 @@ macro_rules! icon {
     };
 }
 
+icon!(PLUS, r##"<path d="M12 5v14M5 12h14"/>"##);
 icon!(PLAY, r##"<path d="M8 5l11 7-11 7z" fill="#fff"/>"##);
 icon!(PAUSE, r##"<path d="M8.5 5v14M15.5 5v14" stroke-width="3.5"/>"##);
 icon!(

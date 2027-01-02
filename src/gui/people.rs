@@ -1,9 +1,16 @@
 //! People and servers: profiles, the right-click menus, moderation, direct messages, our status.
 
+use super::social::SocialMsg;
 use super::*;
+use crate::discord::models::RelationKind;
 
 impl Gui {
     pub(super) fn open_profile(&mut self, user_id: String, guild_id: Option<String>) -> Task<Message> {
+        let personal = self.load_personal(&user_id);
+        Task::batch([personal, self.load_profile(user_id, guild_id)])
+    }
+
+    fn load_profile(&mut self, user_id: String, guild_id: Option<String>) -> Task<Message> {
         let mut view = profile::ProfileView::new(user_id.clone(), guild_id.clone());
         let key = (user_id.clone(), guild_id.clone());
         if let Some(p) = self.profile_cache.get(&key) {
@@ -324,6 +331,11 @@ impl Gui {
         }
         if !me {
             actions.push(A::Message);
+            if self.store.is_friend(&user_id) {
+                actions.extend([A::Nickname, A::Note, A::Group]);
+            } else {
+                actions.push(A::Note);
+            }
             let muted = self.settings.audio.muted_users.contains(&user_id);
             actions.push(A::LocalMute(!muted));
             // In our end-to-end encrypted call: their verification code.
@@ -358,6 +370,11 @@ impl Gui {
             if allowed.ban {
                 actions.push(A::Ban);
             }
+        }
+        if !me {
+            actions.push(A::Ignore(!self.store.is_ignored(&user_id)));
+            let blocked = self.store.relation(&user_id) == Some(RelationKind::Blocked);
+            actions.push(if blocked { A::Unblock } else { A::Block });
         }
         if self.store.users.contains_key(&user_id) {
             actions.push(A::CopyName);
@@ -452,6 +469,23 @@ impl Gui {
                 }
             }
             A::Message => self.message_user(user_id),
+            A::Nickname | A::Note => {
+                let open = self.open_profile(user_id, guild_id);
+                let field = if action == A::Note {
+                    social::note_id()
+                } else {
+                    social::nickname_id()
+                };
+                Task::batch([open, iced::widget::operation::focus(field)])
+            }
+            A::Group => self.social_update(SocialMsg::NewGroup(Some(user_id))),
+            A::Ignore(on) => self.social_run(social::Op::Ignore(user_id, on)),
+            A::Block => {
+                let name = self.store.friend_name(&user_id);
+                self.social_open(social::Window::Block { user_id, name });
+                Task::none()
+            }
+            A::Unblock => self.friends_update(friends::FriendsMsg::Do(friends::Op::Remove(user_id))),
             A::LocalMute(_) => self.update(Message::ToggleUserMute(user_id)),
             A::Verify => {
                 let name = self

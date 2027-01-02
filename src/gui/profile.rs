@@ -20,7 +20,7 @@ use super::icons;
 use super::motion::{self, button};
 use super::style::*;
 use super::voice::control_button;
-use super::{avatar_with, Message, Preview, SmallKind};
+use super::{avatar_with, thin, Message, Preview, SmallKind};
 use crate::audio::{AudioSettings, MAX_GAIN};
 use crate::discord::models::{GuildMember, ProfileDetails, User, UserProfile};
 use crate::discord::rest::ModAction;
@@ -179,13 +179,15 @@ fn bio_text(bio: &str) -> String {
 pub struct Extras<'a> {
     pub audio: &'a AudioSettings,
     pub can_mention: bool,
+    /// Our nickname and note for them.
+    pub personal: Option<Element<'a, Message>>,
 }
 
 pub fn view<'a>(
     p: &'a ProfileView,
     store: &'a Store,
     images: &'a HashMap<String, Preview>,
-    extras: Extras<'a>,
+    mut extras: Extras<'a>,
 ) -> Element<'a, Message> {
     let profile = p.profile();
     let user: Option<&User> = profile.map(|x| &x.user).or_else(|| store.users.get(&p.user_id));
@@ -355,7 +357,7 @@ pub fn view<'a>(
     }
 
     if store.me_id() != Some(p.user_id.as_str()) {
-        body = body.push(volume_section(p, &extras));
+        body = body.push(extras.personal.take()).push(volume_section(p, &extras));
     }
     body = body.push(quick_actions(p, &extras));
     if let Some(g) = p.guild_id.as_deref() {
@@ -373,9 +375,14 @@ pub fn view<'a>(
     let card = container(
         column![
             banner,
-            container(scrollable(body.padding([0, 4])))
-                .padding([14, 16])
-                .max_height(440.0)
+            container(
+                // Room on the right for the bar.
+                scrollable(body.padding(iced::Padding::from([0, 4]).right(12)))
+                    .direction(thin())
+                    .style(thin_scrollbar)
+            )
+            .padding([14, 16])
+            .max_height(440.0)
         ]
         .width(WIDTH),
     )

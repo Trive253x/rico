@@ -567,3 +567,27 @@ Discord** (2027-01-02), only in the demo.
   one byte a level, at most 256), an Ogg file with Opus.
 - `sticker_items`: `format_type` 1 PNG, 2 animated PNG (Rico shows the first
   picture), 3 Lottie (no picture to download), 4 GIF.
+
+## People, private groups, invites
+
+Requests of the client as known from community documentation and libraries;
+**not tried yet on Discord** (2027-01-02), only in the demo.
+
+- `PUT /users/@me/relationships/{user}` with `{"type": 2}` blocks; `PATCH`
+  with `{"nickname": "x"}` (or `null`) changes the nickname; `PUT` and
+  `DELETE …/ignore` ignore someone or no longer (`user_ignored` in the
+  relationship; the type stays, 0 if there is none).
+- `GET` and `PUT /users/@me/notes/{user}`: `{"note": "…"}`, 404 if there is
+  none.
+- Groups: `POST /users/@me/channels` with two or more `recipients`; `PUT` and
+  `DELETE /channels/{id}/recipients/{user}`; `PATCH /channels/{id}` with
+  `name`; `DELETE /channels/{id}` leaves. `CHANNEL_RECIPIENT_ADD` and
+  `_REMOVE` say who came and went.
+- `GET /invites/{code}?with_counts=true`, then `POST /invites/{code}` joins;
+  the server comes with `GUILD_CREATE`. `show_verification_form`: the rules
+  are still to accept, which Rico does not do.
+
+Rico asks where an invite leads only when one looks at it (the official
+client asks for every invite on screen). Joining and making or changing a
+group are sent once: no new try after a 429, unlike the other requests, and a
+captcha is only reported.

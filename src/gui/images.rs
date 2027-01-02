@@ -169,6 +169,21 @@ impl Gui {
                 wanted.push((url.to_string(), SmallKind::Shaped(media::Shape::Plain, pw, ph)));
             }
         }
+        if let Some(url) = self.social.invite_icon() {
+            wanted.push((url, SmallKind::Shaped(media::Shape::Rounded, ICON_PX, ICON_PX)));
+        }
+        // The friends to choose from, or the people of the open group.
+        let people = if let Some(social::Window::Friends { group, .. }) = &self.social.window {
+            self.store.friends_to_add(group.as_deref())
+        } else {
+            let group = self.store.current.as_deref().and_then(|c| self.store.group(c));
+            group.map_or_else(Vec::new, |c| crate::store::groups::people(c).collect())
+        };
+        for id in people.into_iter().take(friends::PICTURES) {
+            if let Some(url) = self.store.avatar_url(None, id, AVATAR_PX) {
+                wanted.push(as_avatar(url));
+            }
+        }
         // The faces in the open role card.
         if let Some(v) = &self.role_view {
             for id in v.shown_people() {

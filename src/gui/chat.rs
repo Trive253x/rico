@@ -10,6 +10,8 @@ const FADE: f32 = 40.0;
 /// Size of the name in the header, and of what follows it.
 const NAME: f32 = 14.0;
 const PLACE: f32 = 13.0;
+/// Most invites of a message shown as a card.
+const MAX_INVITES: usize = 3;
 /// Between the parts of the header.
 const GAP: f32 = 12.0;
 
@@ -143,8 +145,8 @@ impl Gui {
                 30.0,
             ));
         }
-        // In a server: the button that shows or hides its members.
-        if self.store.channel_guild.contains_key(channel_id) {
+        // In a server or a group: the button that shows or hides its people.
+        if self.store.channel_guild.contains_key(channel_id) || self.store.group(channel_id).is_some() {
             let shown = self.settings.member_list;
             header_row = header_row.push(voice::control_button(
                 &icons::PEOPLE,
@@ -375,7 +377,23 @@ impl Gui {
         // Clicking an existing reaction only needs to see the history.
         let toggle_reactions = self.store.is_active(channel_id) && self.store.can_read_history(channel_id);
 
+        // Messages of blocked and ignored people in a row, and the first.
+        let mut hidden: Option<(usize, &str)> = None;
+        let hidden_line = |(count, first): (usize, &str)| {
+            container(social::hidden_line(count, format!("{first}:hidden"))).padding([2, 0])
+        };
         for m in list {
+            if self.store.is_hidden(&m.author.id) {
+                let (count, first) = hidden.unwrap_or((0, &m.id));
+                if !self.revealed.contains(&format!("{first}:hidden")) {
+                    hidden = Some((count + 1, first));
+                    prev_author = None;
+                    continue;
+                }
+                hidden = Some((0, first));
+            } else if let Some(run) = hidden.take().filter(|(count, _)| *count > 0) {
+                col = col.push(hidden_line(run));
+            }
             let ts = crate::text::parse_ts(&m.timestamp);
             let day = ts.map(|t| t.date_naive());
             if let Some(d) = day.filter(|d| Some(*d) != prev_day) {
@@ -590,6 +608,9 @@ impl Gui {
             prev_time = ts;
             prev_day = day;
         }
+        if let Some(run) = hidden.filter(|(count, _)| *count > 0) {
+            col = col.push(hidden_line(run));
+        }
         col.into()
     }
 
@@ -777,14 +798,25 @@ pub(super) fn message_body<'a>(
     if let Some(note) = crate::text::system_note(m) {
         col = col.push(text(note).size(13).color(pal::muted()).shaping(Shaping::Advanced));
     } else if !m.content.is_empty() && !only_link {
+        let read = blocks(&m.content, ctx);
+        let mut invites: Vec<String> = read
+            .iter()
+            .flat_map(|b| &b.segments)
+            .filter(|s| !s.spoiler.is_some_and(|n| text_spoilers.hidden(n)))
+            .filter_map(|s| crate::links::invite_code(&s.link.as_ref()?.url))
+            .collect();
+        invites.dedup();
         col = col.push(rich_blocks(
-            blocks(&m.content, ctx),
+            read,
             m.edited_timestamp.is_some(),
             small_images,
             ctx.guild_id,
             &text_spoilers,
             14.0,
         ));
+        for code in invites.iter().take(MAX_INVITES) {
+            col = col.push(social::invite_line(code));
+        }
     } else if m.attachments.is_empty()
         && m.embeds.is_empty()
         && m.sticker_items.is_empty()

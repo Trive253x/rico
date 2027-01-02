@@ -19,6 +19,7 @@ use crate::permissions::{self, Base};
 
 mod calls;
 mod friends;
+pub mod groups;
 mod member_lists;
 mod mentions;
 mod reads;
@@ -516,6 +517,11 @@ impl Store {
             .and_then(|g| self.member(g, &user.id))
             .and_then(|m| m.nick.clone())
             .filter(|n| !n.is_empty())
+            .or_else(|| {
+                // Ours for a friend: in the private conversations.
+                let friend = guild_id.is_none().then(|| self.nickname(&user.id));
+                friend.flatten().map(str::to_string)
+            })
             .unwrap_or_else(|| user.display_name().to_string())
     }
 
@@ -1209,7 +1215,7 @@ impl Store {
         self.remember_users(&m);
         let from_me = self.me_id() == Some(m.author.id.as_str());
         let in_current = self.current.as_deref() == Some(m.channel_id.as_str());
-        if !in_current && !from_me {
+        if !in_current && !from_me && !self.is_hidden(&m.author.id) {
             if !self.is_muted(&m.channel_id) && self.follows(&m.channel_id) {
                 self.unread.insert(m.channel_id.clone());
             }
@@ -1387,7 +1393,7 @@ impl Store {
     }
 
     pub fn typing_start(&mut self, t: TypingStart) {
-        if self.me_id() == Some(t.user_id.as_str()) {
+        if self.me_id() == Some(t.user_id.as_str()) || self.is_hidden(&t.user_id) {
             return;
         }
         let name = t
@@ -1554,15 +1560,10 @@ impl Store {
         if let Some(name) = c.name.as_deref().filter(|n| !n.is_empty()) {
             return name.to_string();
         }
-        let names: Vec<&str> = if c.recipients.is_empty() {
-            c.recipient_ids
-                .iter()
-                .filter_map(|id| self.users.get(id))
-                .map(User::display_name)
-                .collect()
-        } else {
-            c.recipients.iter().map(User::display_name).collect()
-        };
+        let names: Vec<String> = groups::people(c)
+            .filter(|id| self.users.contains_key(*id))
+            .map(|id| self.friend_name(id))
+            .collect();
         if names.is_empty() {
             crate::i18n::t("Conversation", "Conversazione").into()
         } else {
