@@ -28,7 +28,7 @@ pub fn ready() -> Ready {
                 // permissions (Go Live included); we have no other role here.
                 "roles": [
                     // (and writing in threads).
-                    {"id": "100", "name": "@everyone", "position": 0, "permissions": "277028916800"},
+                    {"id": "100", "name": "@everyone", "position": 0, "permissions": "2252179921817152"},
                     {"id": "5", "name": "Maintainer", "color": 15105570, "position": 3},
                     {"id": "6", "name": "Contributor", "color": 3447003, "position": 2, "mentionable": true},
                     {"id": "7", "name": "Moderator", "color": 3066993, "position": 4}
@@ -78,6 +78,10 @@ pub fn ready() -> Ready {
                          {"id": "100", "type": 0, "allow": "0", "deny": "1024"},
                          {"id": "7", "type": 0, "allow": "1024", "deny": "0"}
                      ]},
+                    {"id": "1007", "type": 15, "name": "guides", "position": 4, "parent_id": "1010",
+                     "available_tags": [
+                        {"id": "81", "name": "Question", "emoji_name": "❓"}, {"id": "82", "name": "Build"},
+                        {"id": "83", "name": "Solved"}, {"id": "84", "name": "Info", "moderated": true}]},
                     {"id": "1020", "type": 4, "name": "Voice", "position": 1},
                     {"id": "1021", "type": 2, "name": "Lounge", "position": 0, "parent_id": "1020"},
                     // Visible but closed: we cannot connect (1048576).
@@ -442,6 +446,80 @@ pub fn archived_threads(channel_id: &str) -> ThreadList {
     .expect("valid demo data")
 }
 
+/// The posts of the demo forum that match.
+pub fn posts(q: &crate::discord::rest::PostQuery) -> crate::discord::models::PostsPage {
+    // IDs of some days ago, as the time of a post comes from its ID.
+    let id = |hours: i64| {
+        let when = Local::now() - Duration::hours(hours);
+        crate::store::ms_snowflake(when.timestamp_millis())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let all = [
+        (
+            400,
+            30,
+            "Read me first",
+            "84",
+            2,
+            3,
+            "901",
+            "giulia.dev",
+            "Giulia",
+            "How we write the guides here.",
+        ),
+        (
+            50,
+            1,
+            "Which build to start with?",
+            "82",
+            0,
+            24,
+            "902",
+            "marco_ops",
+            "Marco",
+            "I would begin with the **monk**.",
+        ),
+        (
+            20,
+            3,
+            "The game does not start",
+            "83",
+            0,
+            11,
+            "901",
+            "giulia.dev",
+            "Giulia",
+            "It was the driver, thanks!",
+        ),
+    ];
+    let wanted = |name: &str, tag: &str| {
+        q.forum == "1007"
+            && name.to_lowercase().contains(&q.name.to_lowercase())
+            && q.tag.as_ref().is_none_or(|t| t == tag)
+    };
+    let mut page = json!({"threads": [], "first_messages": []});
+    for (made, last, name, tag, flags, count, user, username, shown, said) in all {
+        if !wanted(name, tag) {
+            continue;
+        }
+        let post = id(made);
+        page["threads"].as_array_mut().expect("a list").push(json!({
+            "id": post, "type": 11, "parent_id": "1007", "name": name, "owner_id": user,
+            "applied_tags": [tag], "flags": flags, "message_count": count, "last_message_id": id(last),
+            "thread_metadata": {"archived": false, "locked": false}
+        }));
+        page["first_messages"]
+            .as_array_mut()
+            .expect("a list")
+            .push(json!({
+                "id": post, "channel_id": post, "content": said,
+                "author": {"id": user, "username": username, "global_name": shown}
+            }));
+    }
+    serde_json::from_value(page).expect("valid demo data")
+}
+
 /// Search in the demo messages, the newest first.
 pub fn search(q: &SearchQuery, channel_guild: &std::collections::HashMap<String, String>) -> SearchPage {
     let words = q.content.to_lowercase();
@@ -457,6 +535,16 @@ pub fn search(q: &SearchQuery, channel_guild: &std::collections::HashMap<String,
             }
         })
         .filter(|m| m.content.to_lowercase().contains(&words))
+        .filter(|m| q.from.as_ref().is_none_or(|u| m.author.id == *u))
+        .filter(|m| {
+            let named = |u: &String| m.content.contains(&format!("<@{u}>"));
+            q.mentions.as_ref().is_none_or(named)
+        })
+        .filter(|m| {
+            // The demo's IDs say nothing of the day: the time does.
+            let day = crate::text::parse_ts(&m.timestamp).map(|d| d.date_naive());
+            day.is_some_and(|d| q.since.is_none_or(|s| d >= s) && q.until.is_none_or(|u| d < u))
+        })
         .filter(|m| match q.has {
             Some(Has::Image | Has::File) => !m.attachments.is_empty(),
             Some(Has::Link) => m.content.contains("https://"),

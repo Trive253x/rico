@@ -141,6 +141,34 @@ impl Row {
         }
     }
 
+    /// Its author, and the start of what it says on one line.
+    pub fn first_line(self) -> (String, String) {
+        let said = self.text.lines().find(|l| !l.trim().is_empty());
+        let said = said.map(str::to_string).or(self.files);
+        (self.author, said.unwrap_or_default())
+    }
+
+    /// As it is quoted in the windows that ask something about it.
+    pub fn quote<'a>(self) -> Element<'a, Message> {
+        let colour = user_color(&self.author_id);
+        let (author, said) = self.first_line();
+        container(
+            column![
+                text(author)
+                    .size(13)
+                    .font(SEMIBOLD)
+                    .color(colour)
+                    .shaping(Shaping::Advanced),
+                text(said).size(13).shaping(Shaping::Advanced),
+            ]
+            .spacing(2),
+        )
+        .width(Length::Fill)
+        .padding([8, 12])
+        .style(outlined)
+        .into()
+    }
+
     /// The message was edited: only what the update carries changes.
     pub fn edited(&mut self, u: &MessageUpdate, store: &Store) {
         let content = u.content.as_deref().unwrap_or_default();

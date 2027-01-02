@@ -785,6 +785,11 @@ impl Gui {
             ),
             reply: self.store.can_reply(&channel_id),
             edit: self.store.can_edit(&channel_id, &message_id),
+            pin: (self.store.can_pin(&channel_id) && matches!(m.kind, 0 | 19 | 20 | 23)).then_some(!m.pinned),
+            thread: self.store.can_start_thread(&channel_id, false)
+                && matches!(m.kind, 0 | 19 | 20 | 23)
+                // A thread has the ID of the message it starts from.
+                && self.store.thread(&message_id).is_none(),
             delete: self.store.can_delete(&channel_id, &message_id),
             message_id,
         });
@@ -817,6 +822,13 @@ impl Gui {
             context::Action::React => self.update(Message::OpenReactionPicker(id)),
             context::Action::Edit => self.update(Message::StartEdit(id)),
             context::Action::Delete => self.update(Message::AskDelete(id)),
+            context::Action::Thread => self.place_update(places::PlaceMsg::AskThread(channel_id, Some(id))),
+            context::Action::Pin(true) => self.place_update(places::PlaceMsg::AskPin(id)),
+            context::Action::Pin(false) => self.place_update(places::PlaceMsg::Run(places::Op::Pin {
+                channel_id,
+                message_id: id,
+                on: false,
+            })),
         }
     }
 

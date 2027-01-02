@@ -186,6 +186,9 @@ pub struct Menu {
     pub react: bool,
     pub reply: bool,
     pub edit: bool,
+    /// Pin it (`true`) or take the pin away, if we can.
+    pub pin: Option<bool>,
+    pub thread: bool,
     pub delete: bool,
 }
 
@@ -198,6 +201,8 @@ pub enum Action {
     Reply,
     React,
     Edit,
+    Pin(bool),
+    Thread,
     Delete,
 }
 
@@ -215,6 +220,17 @@ impl Menu {
         }
         if self.edit {
             v.push((Action::Edit, t("Edit", "Modifica"), false));
+        }
+        if self.thread {
+            v.push((Action::Thread, t("Start a thread…", "Crea un thread…"), false));
+        }
+        if let Some(on) = self.pin {
+            let label = if on {
+                t("Pin message…", "Fissa il messaggio…")
+            } else {
+                t("Unpin message", "Togli dai fissati")
+            };
+            v.push((Action::Pin(on), label, false));
         }
         if self.copy_text {
             v.push((Action::CopyText, t("Copy text", "Copia testo"), false));
@@ -259,6 +275,12 @@ pub(super) enum Line {
     Item {
         label: &'static str,
         danger: bool,
+        on_press: Box<Message>,
+    },
+    /// One of some choices, with its mark.
+    Choice {
+        label: &'static str,
+        on: bool,
         on_press: Box<Message>,
     },
     /// Their volume in calls, only for us: a slider (it takes two rows).
@@ -355,6 +377,19 @@ pub(super) fn layer<'a>(at: Point, lines: Vec<Line>, close: Message) -> Element<
                         volume,
                         muted,
                     } => list.push(container(volume_slider(user_id, *volume, *muted)).padding([6, 10])),
+                    Line::Choice { label, on, on_press } => list.push(
+                        button(
+                            row![
+                                text(*label).size(13).width(Length::Fill),
+                                on.then(|| text("✓").size(13).shaping(text::Shaping::Advanced)),
+                            ]
+                            .align_y(Vertical::Center),
+                        )
+                        .width(Length::Fill)
+                        .padding([6, 10])
+                        .style(style::list_item(*on))
+                        .on_press((**on_press).clone()),
+                    ),
                     Line::Item {
                         label,
                         danger,
@@ -415,6 +450,8 @@ pub enum UserAction {
     Note,
     /// A new group with them.
     Group,
+    /// Our conversation with them: for how long it is muted.
+    MuteChat,
     /// Hides their messages (`true`) without them knowing, or shows them.
     Ignore(bool),
     /// Asks first.
@@ -445,6 +482,7 @@ impl UserAction {
             Self::Message => t("Message", "Messaggio"),
             Self::Nickname => t("Nickname…", "Soprannome…"),
             Self::Note => t("Note…", "Nota…"),
+            Self::MuteChat => t("Mute the conversation…", "Silenzia la conversazione…"),
             Self::Group => t("New group with them…", "Nuovo gruppo insieme…"),
             Self::Ignore(true) => t("Ignore", "Ignora"),
             Self::Ignore(false) => t("Stop ignoring", "Non ignorare più"),
@@ -487,7 +525,7 @@ impl UserAction {
     fn group(self) -> u8 {
         match self {
             Self::Profile | Self::Mention | Self::Message => 0,
-            Self::Nickname | Self::Note | Self::Group => 1,
+            Self::Nickname | Self::Note | Self::Group | Self::MuteChat => 1,
             Self::LocalMute(_) | Self::Verify => 2,
             Self::ServerMute(_) | Self::ServerDeafen(_) | Self::Disconnect => 3,
             Self::Timeout | Self::Kick | Self::Ban => 4,
@@ -766,6 +804,8 @@ mod tests {
             react: true,
             reply: true,
             edit: false,
+            pin: None,
+            thread: false,
             delete: true,
         }
     }

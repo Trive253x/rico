@@ -17,6 +17,7 @@ mod context;
 mod covered;
 mod flight;
 mod folders;
+mod forum;
 mod found;
 mod friends;
 mod golive;
@@ -33,6 +34,7 @@ mod notify;
 mod people;
 mod picker;
 mod pins;
+mod places;
 mod preferences;
 mod presence;
 mod private_calls;
@@ -507,6 +509,7 @@ pub enum Message {
     ToggleThreads,
     /// The archived threads: asked, then the older ones.
     MoreThreads,
+    ThreadsTab(threads::Tab),
     ThreadsLoaded {
         request: u64,
         result: Result<Box<crate::discord::models::ThreadList>, String>,
@@ -527,6 +530,8 @@ pub enum Message {
     SearchSubmit,
     SearchOnlyChannel(bool),
     SearchHas(rest::Has),
+    /// The filters by person and day.
+    SearchFilter(search::FilterMsg),
     /// The next page of results, or the failed one again.
     MoreResults,
     SearchLoaded {
@@ -685,6 +690,10 @@ pub enum Message {
     CopyCode(String),
     /// Polls and voice messages.
     Special(specials::SpecialMsg),
+    /// The menu of a channel or thread, and the windows it opens.
+    Place(places::PlaceMsg),
+    /// The posts of the open forum.
+    Forum(forum::ForumMsg),
     /// Bots' buttons, menus, commands and forms.
     Bot(bots::BotMsg),
     /// Blocking, nicknames, notes, groups and invites.
@@ -959,6 +968,8 @@ pub struct Gui {
     /// Votes being chosen, and the voice message being heard.
     specials: specials::Specials,
     bots: bots::Bots,
+    places: places::Places,
+    forum: forum::Forum,
     social: social::Social,
     /// The link waiting for "Open" or "Cancel".
     link_prompt: Option<crate::links::Link>,
@@ -1065,6 +1076,8 @@ impl Gui {
             revealed: std::collections::HashSet::new(),
             specials: specials::Specials::default(),
             bots: bots::Bots::default(),
+            places: places::Places::default(),
+            forum: forum::Forum::default(),
             social: social::Social::default(),
             link_prompt: None,
             update: updates::UpdateUi::default(),
@@ -1274,6 +1287,7 @@ impl Gui {
             || self.link_prompt.is_some()
             || self.social.window.is_some()
             || self.bots.filling()
+            || self.places.window.is_some()
             || self.status_menu.is_some()
             || self.folder_editor.is_some()
             || self.golive_picker.is_some()
@@ -1398,6 +1412,8 @@ impl Gui {
             | Message::Logout) => return self.handle_login(m),
             Message::Special(m) => return self.handle_special(m),
             Message::Bot(m) => return self.bot_update(m),
+            Message::Place(m) => return self.place_update(m),
+            Message::Forum(m) => return self.forum_update(m),
             Message::Social(m) => return self.social_update(m),
             m @ (Message::History { .. }
             | Message::ComposerChanged(..)
@@ -1445,6 +1461,7 @@ impl Gui {
             Message::ClosePanel => self.panel = None,
             m @ (Message::ToggleThreads
             | Message::MoreThreads
+            | Message::ThreadsTab(..)
             | Message::ThreadsLoaded { .. }
             | Message::OpenThread(..)
             | Message::SetThreadJoined(..)
@@ -1454,6 +1471,7 @@ impl Gui {
             | Message::SearchSubmit
             | Message::SearchOnlyChannel(..)
             | Message::SearchHas(..)
+            | Message::SearchFilter(..)
             | Message::MoreResults
             | Message::SearchLoaded { .. }
             | Message::OpenResult { .. }) => return self.handle_search(m),
@@ -1737,7 +1755,12 @@ impl Gui {
                 let settings = self.fetch_account_settings();
                 let list = self.subscribe_member_list(1);
                 if let Some(c) = reload {
-                    return Task::batch([icons, settings, list, self.fetch_history(c, None)]);
+                    let again = if self.store.forum(&c).is_some() {
+                        self.open_forum(&c)
+                    } else {
+                        self.fetch_history(c, None)
+                    };
+                    return Task::batch([icons, settings, list, again]);
                 }
                 return Task::batch([icons, settings, list]);
             }
@@ -1789,7 +1812,7 @@ impl Gui {
                     return self.after_permission_change();
                 }
             }
-            GatewayEvent::ThreadJoined(id) => self.store.set_joined(&id, true),
+            GatewayEvent::ThreadJoined(id, flags) => self.store.set_member(&id, Some(flags)),
             GatewayEvent::RoleUpdate(r) => {
                 let r = *r;
                 self.store.upsert_role(&r.guild_id, r.role);
@@ -2040,6 +2063,10 @@ impl Gui {
         }
         self.ask_about_call(&id);
         let needs_history = self.store.open(&id);
+        if self.store.forum(&id).is_some() {
+            let posts = self.open_forum(&id);
+            return Task::batch([posts, self.subscribe_member_list(1)]);
+        }
         let ack = self.ack(id.clone());
         let mut tasks = vec![
             // With the view anchored at the bottom, offset 0 = latest messages.
@@ -2207,6 +2234,9 @@ impl Gui {
                 Some(window) => layers.push(window),
                 None => layers,
             };
+        }
+        if let Some(window) = self.places_view().filter(|_| self.screen == Screen::Main) {
+            layers = layers.push(window);
         }
         if let Some(form) = bots::form_view(&self.bots).filter(|_| self.screen == Screen::Main) {
             layers = layers.push(form);

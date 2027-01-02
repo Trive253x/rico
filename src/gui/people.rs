@@ -336,6 +336,9 @@ impl Gui {
             } else {
                 actions.push(A::Note);
             }
+            if guild_id.is_none() && self.store.dm_with(&user_id).is_some() {
+                actions.push(A::MuteChat);
+            }
             let muted = self.settings.audio.muted_users.contains(&user_id);
             actions.push(A::LocalMute(!muted));
             // In our end-to-end encrypted call: their verification code.
@@ -478,6 +481,10 @@ impl Gui {
                 };
                 Task::batch([open, iced::widget::operation::focus(field)])
             }
+            A::MuteChat => match self.store.dm_with(&user_id).map(str::to_string) {
+                Some(dm) => self.place_update(places::PlaceMsg::AskMute(dm, menu.at)),
+                None => Task::none(),
+            },
             A::Group => self.social_update(SocialMsg::NewGroup(Some(user_id))),
             A::Ignore(on) => self.social_run(social::Op::Ignore(user_id, on)),
             A::Block => {

@@ -592,6 +592,27 @@ client asks for every invite on screen). Joining and making or changing a
 group are sent once: no new try after a 429, unlike the other requests, and a
 captcha is only reported.
 
+## Threads, forums, pins, mute
+
+As known from community documentation and libraries; **not tried yet on
+Discord** (2027-01-02), only in the demo.
+
+- `POST /channels/{id}/messages/{message}/threads` `{"name"}`, or
+  `POST /channels/{id}/threads` `{"name", "type"}` (11 public, 12 private);
+  in a forum `{"name", "applied_tags", "message": {"content"}}`.
+  `PATCH /channels/{thread}` with `name`, `archived` or `locked`; `DELETE`.
+- What a thread notifies: `PATCH …/thread-members/@me/settings` `{"flags"}`: 2
+  everything, 4 mentions, 8 nothing (`THREAD_MEMBER_UPDATE` says it back).
+- Posts: `GET /channels/{forum}/threads/search` with `sort_by`, `tag`,
+  `name`, `offset`: `threads` and their `first_messages`. Flag 2 of a thread:
+  kept at the top; flag 16 of a forum: a tag is required.
+- Pins: `PUT` and `DELETE /channels/{id}/messages/pins/{message}`, with
+  `PIN_MESSAGES`.
+- `PATCH /users/@me/guilds/{id or @me}/settings` with `channel_overrides`, by
+  channel: `muted` and `mute_config`, or `message_notifications`. A category
+  mutes its channels.
+- Search: `author_id`, `mentions`, `min_id` and `max_id` (a day as an ID).
+
 ## Bots: buttons, commands, forms
 
 As known from community documentation and libraries; **not tried yet on

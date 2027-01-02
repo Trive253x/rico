@@ -49,6 +49,16 @@ brackets are pull requests.
   open in Rico, with a reminder that they come from a bot. A bot's messages
   say APP beside its name and which command they answer; those only you see
   can be hidden.
+- **Forums**: their posts, with tags, search and order; reading one,
+  answering, writing a new one.
+- **Threads**: starting one (from a message or not, private too), and from
+  the right-click menu changing its name, archiving, closing and deleting it,
+  and what it notifies; the archived private ones too.
+- **Pinning** a message, after a question, and taking the pin away.
+- **Search** by who wrote, who is mentioned and by day.
+- **Mute** a channel, a category, a group or a conversation, for a while or
+  until you turn it back on, and choose what a channel notifies: right-click
+  on it.
 - What Discord writes in a channel (someone joined, pinned a message,
   boosted the server, left the group…) is said on one line instead of
   "(system message)".

@@ -128,7 +128,8 @@ impl Gui {
                 Some(Message::ToggleSearch),
                 30.0,
             ));
-            if self.store.channel_guild.contains_key(channel_id) {
+            let forum = self.store.forum(channel_id).is_some();
+            if self.store.channel_guild.contains_key(channel_id) && !forum {
                 header_row = header_row.push(voice::control_button(
                     &icons::THREADS,
                     style::Control::On,
@@ -137,13 +138,15 @@ impl Gui {
                     30.0,
                 ));
             }
-            header_row = header_row.push(voice::control_button(
-                &icons::PIN,
-                style::Control::On,
-                t("Pinned messages", "Messaggi fissati").into(),
-                Some(Message::TogglePins),
-                30.0,
-            ));
+            if !forum {
+                header_row = header_row.push(voice::control_button(
+                    &icons::PIN,
+                    style::Control::On,
+                    t("Pinned messages", "Messaggi fissati").into(),
+                    Some(Message::TogglePins),
+                    30.0,
+                ));
+            }
         }
         // In a server or a group: the button that shows or hides its people.
         if self.store.channel_guild.contains_key(channel_id) || self.store.group(channel_id).is_some() {
@@ -203,6 +206,9 @@ impl Gui {
             self.call_bar(&channel_id)
         ];
 
+        if let Some(forum) = self.store.forum(&channel_id) {
+            return column![header, self.forum_view(forum)].into();
+        }
         let body: Element<'_, Message> = match self.store.messages.get(&channel_id) {
             Some(list) if !list.is_empty() => scrollable(arrivals::arrivals(
                 self.message_list(list),

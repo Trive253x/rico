@@ -3,7 +3,9 @@
 //! permissions, notifications and place in the list from its parent.
 
 use super::{ChannelRow, Store};
-use crate::discord::models::{cmp_snowflake, kind, Channel, ThreadList, ThreadMembersUpdate};
+use crate::discord::models::{
+    cmp_snowflake, kind, Channel, Membership, ThreadList, ThreadMembersUpdate, POST_PINNED,
+};
 use crate::permissions::{self, Base};
 
 /// Archived threads kept per server: the oldest go away first.
@@ -17,7 +19,7 @@ fn in_thread(parent: u64, t: &Channel) -> u64 {
     }
     let manager = parent & MANAGE_THREADS != 0;
     // Private: only who was added, and the moderators.
-    if t.kind == kind::PRIVATE_THREAD && !t.joined && !manager {
+    if t.kind == kind::PRIVATE_THREAD && !t.joined() && !manager {
         return 0;
     }
     let mut bits = parent & !SEND_MESSAGES;
@@ -57,6 +59,69 @@ impl Store {
         g.threads.iter_mut().find(|t| t.id == id)
     }
 
+    /// A forum: a channel with only posts (threads).
+    pub fn forum(&self, id: &str) -> Option<&Channel> {
+        self.guild_of(id)?
+            .channels
+            .iter()
+            .find(|c| c.id == id && c.is_forum())
+    }
+
+    /// The posts we know of a forum that have `tag`, those kept at the top
+    /// first, then the latest active or the newest.
+    pub fn posts(&self, forum: &str, tag: Option<&str>, by_creation: bool) -> Vec<&Channel> {
+        let Some(g) = self.guild_of(forum) else {
+            return Vec::new();
+        };
+        let mut list: Vec<&Channel> = g
+            .threads
+            .iter()
+            .filter(|t| t.parent_id.as_deref() == Some(forum))
+            .filter(|t| tag.is_none_or(|tag| t.applied_tags.iter().any(|x| x == tag)))
+            .filter(|t| self.can(&t.id, permissions::VIEW_CHANNEL))
+            .collect();
+        list.sort_by_cached_key(|t| {
+            let last = t.last_message_id.as_ref().filter(|_| !by_creation);
+            let last = last.unwrap_or(&t.id).clone();
+            std::cmp::Reverse((t.flags & POST_PINNED != 0, last.len(), last))
+        });
+        list
+    }
+
+    /// We can start a thread in the channel, from a message or not.
+    pub fn can_start_thread(&self, channel_id: &str, private: bool) -> bool {
+        let channel = self
+            .guild_of(channel_id)
+            .and_then(|g| g.channels.iter().find(|c| c.id == channel_id));
+        let create = if private {
+            permissions::CREATE_PRIVATE_THREADS
+        } else {
+            permissions::CREATE_PUBLIC_THREADS
+        };
+        channel.is_some_and(|c| c.kind == kind::GUILD_TEXT || (c.kind == kind::ANNOUNCEMENT && !private))
+            && self.can(channel_id, permissions::VIEW_CHANNEL | create)
+    }
+
+    /// We can write a new post in the forum.
+    pub fn can_post(&self, forum: &str) -> bool {
+        self.forum(forum).is_some() && self.can(forum, permissions::VIEW_CHANNEL | permissions::SEND_MESSAGES)
+    }
+
+    /// We moderate the threads of the channel `id` is or is in.
+    pub fn manages_threads(&self, id: &str) -> bool {
+        self.can(id, permissions::VIEW_CHANNEL | permissions::MANAGE_THREADS)
+    }
+
+    /// We can rename the thread and archive it: who started it, until it is
+    /// locked, and the moderators.
+    pub fn can_change_thread(&self, id: &str) -> bool {
+        self.thread(id).is_some_and(|t| {
+            let ours = t.owner_id.is_some() && t.owner_id.as_deref() == self.me_id();
+            let open = t.thread_metadata.as_ref().is_some_and(|m| !m.locked);
+            self.manages_threads(id) || (ours && open && self.can(id, permissions::VIEW_CHANNEL))
+        })
+    }
+
     /// The channel a thread is in; for any other channel, itself.
     pub fn parent_channel<'a>(&'a self, id: &'a str) -> &'a str {
         self.thread(id).and_then(|t| t.parent_id.as_deref()).unwrap_or(id)
@@ -65,7 +130,7 @@ impl Store {
     /// New messages of the channel are for us: every channel, but only the
     /// threads we joined.
     pub(super) fn follows(&self, channel_id: &str) -> bool {
-        self.thread(channel_id).is_none_or(|t| t.joined)
+        self.thread(channel_id).is_none_or(Channel::joined)
     }
 
     /// Our permissions in a thread. Nothing if its parent is not known.
@@ -100,7 +165,7 @@ impl Store {
     pub(super) fn with_threads(&self, rows: Vec<ChannelRow>, threads: &[Channel]) -> Vec<ChannelRow> {
         let mut shown: Vec<&Channel> = threads
             .iter()
-            .filter(|t| (t.joined && !t.archived()) || self.current.as_ref() == Some(&t.id))
+            .filter(|t| (t.joined() && !t.archived()) || self.current.as_ref() == Some(&t.id))
             .filter(|t| self.can(&t.id, permissions::VIEW_CHANNEL))
             .collect();
         if shown.is_empty() {
@@ -111,7 +176,7 @@ impl Store {
         for row in rows {
             let parent = match &row {
                 ChannelRow::Channel { id, .. } => Some(id.clone()),
-                ChannelRow::Category(_) => None,
+                ChannelRow::Category(..) => None,
             };
             out.push(row);
             let here = shown.iter().filter(|t| parent.is_some() && t.parent_id == parent);
@@ -149,7 +214,7 @@ impl Store {
         match g.threads.iter_mut().find(|x| x.id == t.id) {
             Some(slot) => {
                 // Updates do not say again that we are in it.
-                t.joined |= slot.joined;
+                t.member = t.member.or(slot.member);
                 t.last_message_id = t.last_message_id.take().or_else(|| slot.last_message_id.take());
                 t.thread_metadata = t.thread_metadata.take().or_else(|| slot.thread_metadata.take());
                 *slot = t;
@@ -186,10 +251,15 @@ impl Store {
     /// Threads from a list or a search, with those we are in.
     pub fn add_threads(&mut self, guild_id: &str, list: ThreadList) {
         for mut t in list.threads {
-            t.joined |= list
+            let ours = list
                 .members
                 .iter()
-                .any(|m| m.id.as_deref() == Some(t.id.as_str()));
+                .find(|m| m.id.as_deref() == Some(t.id.as_str()));
+            t.member = t.member.or_else(|| {
+                ours.map(|m| Membership {
+                    flags: m.flags.unwrap_or_default(),
+                })
+            });
             self.upsert_thread(t, guild_id);
         }
     }
@@ -225,10 +295,16 @@ impl Store {
 
     /// We joined or left a thread.
     pub fn set_joined(&mut self, thread_id: &str, joined: bool) {
+        let flags = self.thread(thread_id).and_then(|t| t.member).map(|m| m.flags);
+        self.set_member(thread_id, joined.then(|| flags.unwrap_or_default()));
+    }
+
+    /// Our membership of a thread, with its flags.
+    pub fn set_member(&mut self, thread_id: &str, flags: Option<u64>) {
         if let Some(t) = self.thread_mut(thread_id) {
-            t.joined = joined;
+            t.member = flags.map(|flags| Membership { flags });
         }
-        if !joined {
+        if flags.is_none() {
             self.unread.remove(thread_id);
         }
     }
@@ -289,7 +365,7 @@ mod tests {
         rows.iter()
             .filter_map(|r| match r {
                 ChannelRow::Channel { id, .. } => Some(id.as_str()),
-                ChannelRow::Category(_) => None,
+                ChannelRow::Category(..) => None,
             })
             .collect()
     }
@@ -359,6 +435,26 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_notifies_as_chosen() {
+        use crate::discord::models::{THREAD_ALL, THREAD_NOTHING};
+        use crate::store::Level;
+        let mut s = store(0);
+        assert_eq!(
+            (s.notify_level("500"), s.own_level("500")),
+            (Level::Mentions, None)
+        );
+        s.set_member("500", Some(THREAD_ALL));
+        assert_eq!(s.notify_level("500"), Level::All);
+        s.set_member("500", Some(THREAD_NOTHING | 1));
+        assert_eq!(s.notify_level("500"), Level::Nothing);
+        // Joining again elsewhere keeps what was chosen; leaving forgets it.
+        s.set_joined("500", true);
+        assert_eq!(s.notify_level("500"), Level::Nothing);
+        s.set_joined("500", false);
+        assert_eq!(s.own_level("500"), None);
+    }
+
+    #[test]
     fn listed_under_their_channel() {
         let mut s = store(0);
         assert_eq!(ids(&s.channel_rows(Some(0))), ["100", "500"]);
@@ -371,7 +467,7 @@ mod tests {
         // Archived: out of the list. The update does not say we are in it.
         let archived = json!({"thread_metadata": {"archived": true, "locked": false}});
         s.upsert_thread(thread("500", 11, "100", &archived), "10");
-        assert!(s.thread("500").unwrap().joined);
+        assert!(s.thread("500").unwrap().joined());
         assert_eq!(ids(&s.channel_rows(Some(0))), ["100"]);
         // Hidden with its parent, and gone when deleted.
         let c: Channel = serde_json::from_value(json!({"id": "501", "guild_id": "10", "type": 11})).unwrap();
@@ -409,14 +505,14 @@ mod tests {
         .unwrap();
         s.sync_threads(list);
         assert!(s.thread("500").is_none(), "no longer active");
-        assert!(s.thread("501").unwrap().joined);
+        assert!(s.thread("501").unwrap().joined());
         let u = |v| serde_json::from_value::<ThreadMembersUpdate>(v).unwrap();
         s.thread_members(&u(json!({"id": "501", "removed_member_ids": ["7"]})));
-        assert!(s.thread("501").unwrap().joined, "someone else left");
+        assert!(s.thread("501").unwrap().joined(), "someone else left");
         s.thread_members(&u(json!({"id": "501", "removed_member_ids": ["1"]})));
-        assert!(!s.thread("501").unwrap().joined);
+        assert!(!s.thread("501").unwrap().joined());
         s.thread_members(&u(json!({"id": "501", "added_members": [{"user_id": "1"}]})));
-        assert!(s.thread("501").unwrap().joined);
+        assert!(s.thread("501").unwrap().joined());
     }
 
     #[test]

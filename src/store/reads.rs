@@ -7,7 +7,10 @@
 use std::collections::HashMap;
 
 use super::Store;
-use crate::discord::models::{cmp_snowflake, GuildNotifySettings, Message, MessageAck, ReadState};
+use crate::discord::models::{
+    cmp_snowflake, GuildNotifySettings, Message, MessageAck, ReadState, THREAD_ALL, THREAD_MENTIONS,
+    THREAD_NOTHING,
+};
 use crate::permissions;
 
 /// Mentions counted per channel at most (the badge shows "99+").
@@ -82,7 +85,10 @@ impl Store {
         let channels = self
             .guilds
             .iter()
-            .flat_map(|g| g.channels.iter().chain(g.threads.iter().filter(|t| t.joined)))
+            .flat_map(|g| {
+                let own = g.channels.iter().filter(|c| !c.is_forum());
+                own.chain(g.threads.iter().filter(|t| t.joined()))
+            })
             .chain(self.dms.iter());
         for c in channels {
             let Some(last) = c.last_message_id.as_deref() else {
@@ -129,6 +135,50 @@ impl Store {
             return;
         }
         self.reads.settings.insert(key, s);
+        let muted: Vec<String> = self.unread.iter().filter(|c| self.is_muted(c)).cloned().collect();
+        for c in muted {
+            self.unread.remove(&c);
+        }
+    }
+
+    /// A change of ours in the demo, which Discord does not tell back.
+    pub(crate) fn demo_notify(&mut self, channel_id: &str, change: crate::discord::rest::Notify) {
+        use crate::discord::models::{ChannelNotifySettings, MuteConfig};
+        use crate::discord::rest::Notify;
+        let guild_id = self.channel_guild.get(channel_id).cloned();
+        let old = self.reads.settings.get(guild_id.as_deref().unwrap_or_default());
+        let mut s = old.cloned().unwrap_or(GuildNotifySettings {
+            guild_id,
+            muted: false,
+            mute_config: None,
+            message_notifications: 3,
+            suppress_everyone: false,
+            suppress_roles: false,
+            channel_overrides: Vec::new(),
+        });
+        let mut o = ChannelNotifySettings {
+            channel_id: channel_id.to_string(),
+            muted: false,
+            mute_config: None,
+            message_notifications: 3,
+        };
+        if let Some(i) = s
+            .channel_overrides
+            .iter()
+            .position(|o| o.channel_id == channel_id)
+        {
+            o = s.channel_overrides.swap_remove(i);
+        }
+        match change {
+            Notify::Mute(_) => {
+                o.muted = true;
+                o.mute_config = change.ends().map(|e| MuteConfig { end_time: Some(e) });
+            }
+            Notify::Unmute => o.muted = false,
+            Notify::Level(n) => o.message_notifications = n,
+        }
+        s.channel_overrides.push(o);
+        self.set_notify_settings(s);
     }
 
     /// Mentions waiting in a channel.
@@ -171,39 +221,74 @@ impl Store {
         })
     }
 
-    /// The channel is muted (now), or its server is.
+    /// The channel is muted (now), or its category or server is.
     pub fn is_muted(&self, channel_id: &str) -> bool {
         // A thread is muted with its channel.
         let channel_id = self.parent_channel(channel_id);
-        let guild = self.channel_guild.get(channel_id).cloned().unwrap_or_default();
-        let Some(s) = self.reads.settings.get(&guild) else {
+        let guild = self.channel_guild.get(channel_id).map_or("", String::as_str);
+        let Some(s) = self.reads.settings.get(guild) else {
             return false;
         };
-        if !guild.is_empty() && self.guild_muted(&guild) {
+        if !guild.is_empty() && self.guild_muted(guild) {
             return true;
         }
-        s.channel_overrides
-            .iter()
-            .find(|o| o.channel_id == channel_id)
-            .is_some_and(|o| {
-                mute_on(
-                    o.muted,
-                    o.mute_config.as_ref().and_then(|m| m.end_time.as_deref()),
-                )
-            })
+        if s.channel_overrides.iter().all(|o| !o.muted) {
+            return false;
+        }
+        let category = self
+            .guild(guild)
+            .and_then(|g| g.channels.iter().find(|c| c.id == channel_id))
+            .and_then(|c| c.parent_id.as_deref());
+        self.muted_itself(channel_id) || category.is_some_and(|c| self.muted_itself(c))
+    }
+
+    /// The channel or category itself is muted (now), whatever it is in.
+    pub fn muted_itself(&self, id: &str) -> bool {
+        let guild = self.channel_guild.get(id).map_or("", String::as_str);
+        self.channel_settings(guild, id).is_some_and(|o| {
+            mute_on(
+                o.muted,
+                o.mute_config.as_ref().and_then(|m| m.end_time.as_deref()),
+            )
+        })
+    }
+
+    fn channel_settings(
+        &self,
+        guild: &str,
+        id: &str,
+    ) -> Option<&crate::discord::models::ChannelNotifySettings> {
+        let s = self.reads.settings.get(guild)?;
+        s.channel_overrides.iter().find(|o| o.channel_id == id)
+    }
+
+    /// What was chosen for this channel or thread itself, if anything.
+    pub fn own_level(&self, id: &str) -> Option<Level> {
+        if let Some(t) = self.thread(id) {
+            return match t.member?.flags {
+                f if f & THREAD_ALL != 0 => Some(Level::All),
+                f if f & THREAD_MENTIONS != 0 => Some(Level::Mentions),
+                f if f & THREAD_NOTHING != 0 => Some(Level::Nothing),
+                _ => None,
+            };
+        }
+        let guild = self.channel_guild.get(id)?;
+        Level::from_code(self.channel_settings(guild, id)?.message_notifications)
     }
 
     /// What a channel notifies: its own setting, else the server's, else the
     /// server's default. Direct messages: every message.
     pub fn notify_level(&self, channel_id: &str) -> Level {
+        // A thread can have its own.
+        if let Some(own) = self.own_level(channel_id) {
+            return own;
+        }
         let channel_id = self.parent_channel(channel_id);
         let Some(guild_id) = self.channel_guild.get(channel_id) else {
             return Level::All;
         };
         let s = self.reads.settings.get(guild_id);
-        let channel = s
-            .and_then(|s| s.channel_overrides.iter().find(|o| o.channel_id == channel_id))
-            .and_then(|o| Level::from_code(o.message_notifications));
+        let channel = self.own_level(channel_id);
         let server = s.and_then(|s| Level::from_code(s.message_notifications));
         let default = self
             .guild(guild_id)

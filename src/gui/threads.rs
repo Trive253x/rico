@@ -9,13 +9,22 @@ use iced::widget::column;
 /// Most archived threads listed.
 const MAX_LISTED: usize = 150;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Active,
+    Archived,
+    /// Archived too: all of them for the moderators, else ours.
+    Private,
+}
+
 #[derive(Debug, Default)]
 pub struct Threads {
     /// The channel whose threads are listed (never a thread).
     pub channel_id: String,
+    tab: Tab,
     /// Archived ones asked so far, the latest archived first.
     archived: Vec<String>,
-    asked: bool,
     next: Option<String>,
     loading: bool,
     error: Option<String>,
@@ -36,6 +45,17 @@ impl Gui {
                     ..Default::default()
                 };
             }
+            Message::ThreadsTab(tab) if tab != self.threads.tab => {
+                self.threads = Threads {
+                    channel_id: std::mem::take(&mut self.threads.channel_id),
+                    tab,
+                    request: self.threads.request + 1,
+                    ..Default::default()
+                };
+                if tab != Tab::Active {
+                    return self.fetch_archived();
+                }
+            }
             Message::MoreThreads if !self.threads.loading => return self.fetch_archived(),
             Message::ThreadsLoaded { request, result } if request == self.threads.request => {
                 self.threads.loading = false;
@@ -48,7 +68,10 @@ impl Gui {
                 self.panel = None;
                 return self.open_channel(id);
             }
-            Message::SetThreadJoined(id, join) => return self.set_thread_joined(id, join),
+            Message::SetThreadJoined(id, join) => {
+                self.places.window = None;
+                return self.set_thread_joined(id, join);
+            }
             Message::ThreadJoined { id, join, result } => match result {
                 Ok(()) => {
                     self.store.set_joined(&id, join);
@@ -87,7 +110,6 @@ impl Gui {
         }
         let more = list.has_more && self.threads.archived.len() < MAX_LISTED && next != self.threads.next;
         self.threads.next = next.filter(|_| more);
-        self.threads.asked = true;
         self.store.add_threads(&guild, list);
     }
 
@@ -99,6 +121,9 @@ impl Gui {
         self.threads.request += 1;
         self.threads.error = None;
         if self.demo {
+            if self.threads.tab == Tab::Private {
+                return Task::none();
+            }
             self.add_archived(crate::demo::archived_threads(&channel_id));
             return Task::none();
         }
@@ -108,13 +133,16 @@ impl Gui {
         self.threads.loading = true;
         let request = self.threads.request;
         let before = self.threads.next.clone();
+        let private = self.threads.tab == Tab::Private;
+        let all = self.store.manages_threads(&channel_id);
         Task::perform(
             async move {
-                client
-                    .archived_threads(&channel_id, before.as_deref())
-                    .await
-                    .map(Box::new)
-                    .map_err(|e| format!("{e:#}"))
+                let list = if private {
+                    client.archived_private(&channel_id, all, before.as_deref()).await
+                } else {
+                    client.archived_threads(&channel_id, before.as_deref()).await
+                };
+                list.map(Box::new).map_err(|e| format!("{e:#}"))
             },
             move |result| Message::ThreadsLoaded { request, result },
         )
@@ -172,7 +200,7 @@ impl Gui {
             line = line.push(text(s).size(12).color(pal::muted()));
         }
         if !t.archived() {
-            let label = if t.joined {
+            let label = if t.joined() {
                 t_("Leave", "Esci")
             } else {
                 t_("Join", "Entra")
@@ -181,7 +209,7 @@ impl Gui {
                 button(text(label).size(12).wrapping(text::Wrapping::None))
                     .padding([3, 9])
                     .style(ghost)
-                    .on_press(Message::SetThreadJoined(t.id.clone(), !t.joined)),
+                    .on_press(Message::SetThreadJoined(t.id.clone(), !t.joined())),
             );
         }
         line.into()
@@ -189,28 +217,37 @@ impl Gui {
 
     pub(super) fn threads_view(&self) -> Element<'_, Message> {
         let ui = &self.threads;
-        let title =
-            |s: &'static str| container(text(s).size(11).font(BOLD).color(pal::muted())).padding([4, 10]);
+        let tab = |label: &str, tab| forum::chip(label.to_string(), ui.tab == tab, Message::ThreadsTab(tab));
+        let new = self.store.can_start_thread(&ui.channel_id, false).then(|| {
+            let ask = places::PlaceMsg::AskThread(ui.channel_id.clone(), None);
+            button(text(t_("+ New", "+ Nuovo")).size(12).font(SEMIBOLD))
+                .padding([4, 10])
+                .style(primary)
+                .on_press(places::msg(ask))
+        });
+        let fixed = row![
+            tab(t_("Active", "Attivi"), Tab::Active),
+            tab(t_("Archived", "Archiviati"), Tab::Archived),
+            tab(t_("Private archived", "Privati archiviati"), Tab::Private),
+            iced::widget::space::horizontal(),
+            new
+        ]
+        .spacing(6)
+        .align_y(Vertical::Center);
         let mut list = Column::new().spacing(6);
-        let active = self.store.active_threads(&ui.channel_id);
-        if active.is_empty() {
-            list = list.push(found::note(
-                t_("No active threads.", "Nessun thread attivo.").to_string(),
-            ));
-        }
-        for t in active {
-            list = list.push(thread_button(t));
-        }
-        if ui.asked || ui.loading || ui.error.is_some() {
-            list = list.push(title(t_("ARCHIVED", "ARCHIVIATI")));
-        }
         let mut shown = 0;
-        for t in ui.archived.iter().filter_map(|id| self.store.thread(id)) {
+        let threads: Vec<&Channel> = if ui.tab == Tab::Active {
+            self.store.active_threads(&ui.channel_id)
+        } else {
             // One opened again meanwhile is among the active ones.
-            if t.archived() && self.store.can(&t.id, permissions::VIEW_CHANNEL) {
-                list = list.push(thread_button(t));
-                shown += 1;
-            }
+            let listed = ui.archived.iter().filter_map(|id| self.store.thread(id));
+            listed
+                .filter(|t| t.archived() && self.store.can(&t.id, permissions::VIEW_CHANNEL))
+                .collect()
+        };
+        for t in threads {
+            list = list.push(thread_button(t));
+            shown += 1;
         }
         let end = ListEnd {
             loading: ui.loading.then(|| t_("Loading…", "Caricamento…")),
@@ -218,17 +255,17 @@ impl Gui {
                 .error
                 .as_ref()
                 .map(|e| tf!("Threads unavailable: {e}", "Thread non disponibili: {e}")),
-            empty: (ui.asked && shown == 0).then(|| t_("No archived threads.", "Nessun thread archiviato.")),
-            more: if ui.asked {
-                ui.next
-                    .is_some()
-                    .then(|| t_("Show older threads", "Mostra thread più vecchi"))
-            } else {
-                Some(t_("Show archived threads", "Mostra i thread archiviati"))
-            },
+            empty: (shown == 0).then(|| match ui.tab {
+                Tab::Active => t_("No active threads.", "Nessun thread attivo."),
+                _ => t_("No archived threads.", "Nessun thread archiviato."),
+            }),
+            more: ui
+                .next
+                .is_some()
+                .then(|| t_("Show older threads", "Mostra thread più vecchi")),
             on_more: Message::MoreThreads,
         };
-        found::panel(t_("Threads", "Thread"), None, end.add_to(list))
+        found::panel(t_("Threads", "Thread"), Some(fixed.into()), end.add_to(list))
     }
 }
 
@@ -246,7 +283,7 @@ fn state(t: &Channel) -> Option<&'static str> {
     }
 }
 
-fn details(t: &Channel) -> String {
+pub(super) fn details(t: &Channel) -> String {
     let mut parts = Vec::new();
     if let Some(n) = t.message_count {
         parts.push(match n {
@@ -254,7 +291,7 @@ fn details(t: &Channel) -> String {
             n => tf!("{n} messages", "{n} messaggi"),
         });
     }
-    if t.joined {
+    if t.joined() {
         parts.push(t_("joined", "ci sei").to_string());
     }
     parts.extend(state(t).map(str::to_string));
@@ -262,7 +299,8 @@ fn details(t: &Channel) -> String {
 }
 
 fn thread_button<'a>(t: &Channel) -> Element<'a, Message> {
-    button(
+    let id = t.id.clone();
+    let row = button(
         column![
             text(t.name.clone().unwrap_or_default())
                 .size(13)
@@ -276,8 +314,8 @@ fn thread_button<'a>(t: &Channel) -> Element<'a, Message> {
     .on_press(Message::OpenThread(t.id.clone()))
     .width(Length::Fill)
     .padding([8, 10])
-    .style(ghost)
-    .into()
+    .style(ghost);
+    context::RightClick::new(row, move |at| places::msg(places::PlaceMsg::Menu(id.clone(), at))).into()
 }
 
 /// Under the message a thread started from.

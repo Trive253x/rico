@@ -150,11 +150,11 @@ fn msg(m: SocialMsg) -> Message {
 }
 
 /// At most `n` characters, without line breaks.
-fn one_line(s: &str, n: usize) -> String {
+pub(super) fn one_line(s: &str, n: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(n).collect()
 }
 
-fn only_in_discord() -> String {
+pub(super) fn only_in_discord() -> String {
     t("Nothing is sent in the demo.", "Nella demo non si invia nulla.").into()
 }
 
@@ -506,7 +506,7 @@ async fn ask(client: &Rest, op: &Op) -> anyhow::Result<Answer> {
     Ok(Answer::Done)
 }
 
-fn small(label: &str, on_press: Option<Message>) -> Element<'_, Message> {
+pub(super) fn small(label: &str, on_press: Option<Message>) -> Element<'_, Message> {
     button(text(label).size(13))
         .padding([5, 14])
         .style(ghost)
@@ -514,7 +514,7 @@ fn small(label: &str, on_press: Option<Message>) -> Element<'_, Message> {
         .into()
 }
 
-fn main_button(label: &str, on_press: Option<Message>) -> Element<'_, Message> {
+pub(super) fn main_button(label: &str, on_press: Option<Message>) -> Element<'_, Message> {
     button(text(label).size(13).font(SEMIBOLD))
         .padding([5, 14])
         .style(primary)
@@ -639,10 +639,24 @@ pub(super) fn view<'a>(
             )
         }
     };
-    let error = social
-        .error
-        .as_deref()
-        .map(|e| text(e).size(12).color(pal::red()).shaping(Shaping::Advanced));
+    Some(window_frame(
+        title,
+        body,
+        social.error.as_deref(),
+        actions,
+        msg(SocialMsg::Close),
+    ))
+}
+
+/// A small window over everything, which a click outside closes.
+pub(super) fn window_frame<'a>(
+    title: String,
+    body: Element<'a, Message>,
+    error: Option<&'a str>,
+    actions: Row<'a, Message>,
+    close: Message,
+) -> Element<'a, Message> {
+    let error = error.map(|e| text(e).size(12).color(pal::red()).shaping(Shaping::Advanced));
     let card = container(
         column![
             text(title).size(16).font(BOLD).shaping(Shaping::Advanced),
@@ -655,19 +669,17 @@ pub(super) fn view<'a>(
     .width(WINDOW)
     .padding(18)
     .style(card);
-    Some(
-        stack![
-            mouse_area(
-                container(Space::new().width(Length::Fill).height(Length::Fill))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(backdrop)
-            )
-            .on_press(msg(SocialMsg::Close)),
-            container(motion::drop_in(opaque(card), 0)).center(Length::Fill),
-        ]
-        .into(),
-    )
+    stack![
+        mouse_area(
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(backdrop)
+        )
+        .on_press(close),
+        container(motion::drop_in(opaque(card), 0)).center(Length::Fill),
+    ]
+    .into()
 }
 
 fn friends_window<'a>(
@@ -832,6 +844,11 @@ fn menu<'a>(group: &str, at: iced::Point) -> Element<'a, Message> {
                 false,
                 SocialMsg::AddTo(id()),
             ),
+            Line::Item {
+                label: t("Mute…", "Silenzia…"),
+                danger: false,
+                on_press: Box::new(places::msg(places::PlaceMsg::AskMute(id(), at))),
+            },
             Line::Split,
             item(
                 t("Leave the group…", "Lascia il gruppo…"),

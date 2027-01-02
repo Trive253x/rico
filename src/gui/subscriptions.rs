@@ -254,6 +254,8 @@ impl Gui {
         }
         if self.bots.filling() {
             subs.push(on_escape!(Message::Bot(super::bots::BotMsg::FormClose)));
+        } else if self.places.window.is_some() {
+            subs.push(on_escape!(Message::Place(super::places::PlaceMsg::Close)));
         } else if self.social.window.is_some() {
             subs.push(on_escape!(Message::Social(super::social::SocialMsg::Close)));
         } else if self.profile.is_some() {
