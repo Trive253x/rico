@@ -61,6 +61,7 @@ the global language, because tests run in parallel.
 | `store/calls.rs`, `gui/tests.rs` | private calls: ringing, answering, declining, calls of unknown conversations, a late "left" from the other place, ringing only after Discord's yes. In the demo the message `/call` in a conversation makes them call you |
 | `audio/*` | ringtone, Opus round trip, wrong input, bounded queues, resampling, channel conversion, mixer, voice activity detection |
 | `media.rs` | allowed servers, GIF addresses, embeds, decoding of animated GIFs and WebPs, safe file names |
+| `markdown.rs` | formatting, spoilers and links of a message, as Discord reads them; texts made to be slow or to break it |
 | `text.rs` | Discord tags, custom emojis, `:name:` conversion when sending |
 | `store.rs` | history, reactions, unread, voice states |
 | `i18n.rs` | language codes and names, month names |

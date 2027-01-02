@@ -24,10 +24,12 @@ src/
 ├── store/threads.rs        threads: permissions from the channel, membership
 ├── text.rs                 Discord tags (<@id>, <#id>, <:emoji:id>, <t:…>)
 │                           made readable; `:name:` → server emoji when sending
-│                           spoilers (`||…||`) found and numbered
 │                           times, day labels, channel symbols
 ├── permissions.rs          Discord permissions: what we can see and do in each
 │                           channel (roles, overwrites, owner, timeout)
+├── markdown.rs             a message's formatting: blocks (headings, lists,
+│                           quotes, code) made of styled segments, named links,
+│                           spoilers (`||…||`) found and numbered
 ├── links.rs                links opened in the browser: public http(s) only,
 │                           checked, one argument, no shell
 ├── media.rs                downloads of images, GIFs and emojis: allowed

@@ -21,6 +21,14 @@ brackets are pull requests.
 - A call that is on shows in the list of the conversations and, in the chat,
   as a bar with Join. The history says how long a call lasted, or that you
   missed it, instead of "(system message)".
+- **Formatting of messages** and of bots' cards, as on Discord: bold, italic,
+  underline, strikethrough, headings, lists, quotes, small text, code in the
+  line and in blocks, with a button that copies them. Notifications, replies
+  and the terminal show the text without the marks.
+- **Links in the text can be clicked**: Rico shows the site and asks before
+  opening the browser, as for the previews. A link with a name shows its
+  address under the mouse; one whose name passes for another site's address
+  is left written in full.
 - **The screen stays on while you watch a stream** (Windows): nobody touches
   mouse and keyboard then, and Windows turned it off or went to sleep.
 - **New icon**: a penguin with a bandana and a stick of dynamite.

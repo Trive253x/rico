@@ -52,7 +52,7 @@ replied message and the email login were tried by the owner on Discord
 
 | # | What | Size |
 |---|---|---|
-| 3.4 | Animated avatars; links in the message text clickable like the previews' (opening in the browser after asking is done for previews in 0.20.0); bots' markdown in cards (`**bold**`, `[text](url)` are shown as written, like in messages); cards and spoilers in the terminal interface (spoilers are hidden there as `▒`, cards not shown). Link previews, bot cards and spoilers are done (0.20.0). | S–M |
+| 3.4 | Animated avatars; formatting and cards in the terminal interface (the marks are removed there, spoilers are `▒`, cards not shown). Link previews, bot cards and spoilers (0.20.0), formatting and links in the text (0.24.0) are done. | S–M |
 | 3.6 | Joining a server with an invite; blocking people and nicknames for friends (the friends list and requests are done in 0.18.0). | S |
 | 3.8 | Forums. Threads, what is missing: creating, renaming, archiving and closing one, the archived private ones, the notification settings of a single thread, the panel in the terminal interface. Search by person, mention and date. Pinning and unpinning a message (needs `PIN_MESSAGES`); scrolling down from an old message towards the newer ones (today: a button back to the latest). Threads, the list of pinned messages and the search are done (0.22.0). | L |
 | 3.9 | Stickers and bot commands (`/command`). | M |

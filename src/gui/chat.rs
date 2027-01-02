@@ -724,9 +724,8 @@ pub(super) fn message_body<'a>(
         .any(|e| e.link.as_deref() == Some(m.content.trim()) && !m.content.trim().is_empty());
 
     if !m.content.is_empty() && !only_link {
-        let segs = segments(&m.content, ctx);
-        col = col.push(rich_segments(
-            segs,
+        col = col.push(rich_blocks(
+            blocks(&m.content, ctx),
             m.edited_timestamp.is_some(),
             small_images,
             ctx.guild_id,
@@ -792,7 +791,7 @@ pub(super) fn message_body<'a>(
 
     // A link written in a spoiler: its preview stays hidden with it.
     let link_hidden = |link: Option<&str>| {
-        link.and_then(|l| crate::text::link_spoiler(&m.content, l))
+        link.and_then(|l| crate::markdown::link_spoiler(&m.content, l))
             .filter(|n| text_spoilers.hidden(*n))
     };
     for e in &embeds {
@@ -950,28 +949,152 @@ impl<'r> Spoilers<'r> {
     }
 }
 
-/// One piece of text: a mention can be clicked, a hidden spoiler is a
-/// block of colour that shows it when clicked.
+/// One piece of text: a mention or a link can be clicked, a hidden spoiler
+/// is a block of colour that shows it when clicked.
 fn segment_span(
     text: String,
     seg: &Segment,
     guild_id: Option<&str>,
     spoilers: &Spoilers,
 ) -> text::Span<'static, Message, iced::Font> {
-    match seg.spoiler {
-        Some(n) if spoilers.hidden(n) => span(text)
-            .color(pal::muted())
-            .background(pal::muted())
-            .link(Message::RevealSpoiler(spoilers.key(n))),
+    let style = seg.style;
+    let mut s = match seg.spoiler {
+        Some(n) if spoilers.hidden(n) => {
+            let hidden = span(text)
+                .color(pal::muted())
+                .background(pal::muted())
+                .link(Message::RevealSpoiler(spoilers.key(n)));
+            return hidden.font(styled_font(iced::Font::DEFAULT, style));
+        }
         Some(_) if seg.kind == SegmentKind::Plain => span(text).background(pal::chip()),
         _ => styled_span(text, seg.kind, mention_link(seg.target.as_ref(), guild_id)),
+    };
+    s.font = Some(styled_font(s.font.unwrap_or_default(), style));
+    if style.code {
+        s = s.background(super::style::code_bg());
+    }
+    if let Some(link) = &seg.link {
+        s = s.color(pal::accent()).link(Message::OpenLink(link.url.clone()));
+    }
+    s.underline(style.underline).strikethrough(style.strike)
+}
+
+fn styled_font(base: iced::Font, style: crate::markdown::Style) -> iced::Font {
+    let mut font = if style.code { super::style::MONO } else { base };
+    if style.bold {
+        font.weight = iced::font::Weight::Bold;
+    }
+    if style.italic {
+        font.style = iced::font::Style::Italic;
+    }
+    font
+}
+
+/// A message's text, or a card's: its blocks one under the other.
+pub(super) fn rich_blocks<'a>(
+    blocks: Vec<Block>,
+    edited: bool,
+    images: &'a HashMap<String, Preview>,
+    guild_id: Option<&str>,
+    spoilers: &Spoilers,
+    size: f32,
+) -> Element<'a, Message> {
+    let last = blocks.len().saturating_sub(1);
+    let mut col = Column::new().spacing(4);
+    // Quoted blocks in a row share one bar.
+    let mut quote: Option<Column<'a, Message>> = None;
+    for (i, block) in blocks.into_iter().enumerate() {
+        let edited = edited && i == last;
+        let quoted = block.quote;
+        let view = block_view(block, edited, images, guild_id, spoilers, size);
+        if quoted {
+            quote = Some(quote.unwrap_or_else(|| Column::new().spacing(4)).push(view));
+        } else {
+            col = col.push(quote.take().map(quote_view)).push(view);
+        }
+    }
+    col.push(quote.map(quote_view)).into()
+}
+
+/// Quoted lines, with a bar as tall as they are on the left.
+fn quote_view(lines: Column<'_, Message>) -> Element<'_, Message> {
+    let bar = container(Space::new().width(4).height(Length::Fill)).style(|_| {
+        container::Style::default()
+            .background(pal::border())
+            .border(iced::border::rounded(2))
+    });
+    iced::widget::stack![container(lines).padding(iced::Padding::ZERO.left(14)), bar].into()
+}
+
+fn block_view<'a>(
+    block: Block,
+    edited: bool,
+    images: &'a HashMap<String, Preview>,
+    guild_id: Option<&str>,
+    spoilers: &Spoilers,
+    size: f32,
+) -> Element<'a, Message> {
+    // Discord's sizes, for a text of 14.
+    let scaled = |of_14: f32| (size * of_14 / 14.0).round();
+    let rich = |segs, size| rich_segments(segs, edited, images, guild_id, spoilers, size);
+    match block.kind {
+        BlockKind::Text => rich(block.segments, size),
+        BlockKind::Heading(level) => {
+            let size = scaled(match level {
+                1 => 24.0,
+                2 => 20.0,
+                _ => 16.0,
+            });
+            rich(block.segments, size)
+        }
+        BlockKind::Small => container(rich(block.segments, scaled(12.0)))
+            .style(|_| container::Style::default().color(pal::muted()))
+            .into(),
+        BlockKind::Item { level, sign } => row![
+            Space::new().width(18.0 * level as f32),
+            text(sign)
+                .size(size)
+                .width(Length::Fixed(18.0))
+                .wrapping(text::Wrapping::None),
+            rich(block.segments, size),
+        ]
+        .into(),
+        BlockKind::Code => {
+            let hidden = block
+                .segments
+                .iter()
+                .any(|s| s.spoiler.is_some_and(|n| spoilers.hidden(n)));
+            let code: String = block.segments.iter().map(|s| s.text.as_str()).collect();
+            let copy = (!hidden).then(|| {
+                button(text(t("Copy", "Copia")).size(12))
+                    .padding([2, 8])
+                    .style(ghost)
+                    .on_press(Message::CopyCode(code))
+            });
+            container(
+                row![
+                    container(rich(block.segments, scaled(13.0))).width(Length::Fill),
+                    copy
+                ]
+                .spacing(8),
+            )
+            .padding([8, 10])
+            .width(Length::Fill)
+            .max_width(CODE_WIDTH)
+            .style(|_| {
+                container::Style::default()
+                    .background(super::style::code_bg())
+                    .border(iced::border::rounded(6).width(1).color(pal::border()))
+            })
+            .into()
+        }
     }
 }
 
 /// Text with mentions, spoilers and server emojis. If it is made only of
 /// emojis they are shown large, as on Discord; otherwise they sit in the
 /// text, which wraps word by word.
-pub(super) fn rich_segments<'a>(
+fn rich_segments<'a>(
     segs: Vec<Segment>,
     edited: bool,
     images: &'a HashMap<String, Preview>,
@@ -990,8 +1113,17 @@ pub(super) fn rich_segments<'a>(
         if edited {
             spans.push(edited_note());
         }
+        // Where a link with a name goes, unless it is in a hidden spoiler.
+        let hints = segs
+            .iter()
+            .map(|s| {
+                let hidden = s.spoiler.is_some_and(|n| spoilers.hidden(n));
+                let link = s.link.as_ref().filter(|l| l.named && !hidden)?;
+                Some(crate::links::shown(&crate::links::checked(&link.url)?))
+            })
+            .collect();
         // Selectable and copyable, as on Discord.
-        return selectable::selectable(spans).size(size).into();
+        return selectable::selectable(spans).size(size).hints(hints).into();
     }
     let count = segs.iter().filter(|s| shown_emoji(s)).count();
     let only_emojis = segs.iter().all(|s| shown_emoji(s) || s.text.trim().is_empty());
@@ -1070,6 +1202,8 @@ fn spoiler_box<'a>(w: f32, h: f32, key: String) -> Element<'a, Message> {
 pub(super) const CARD_THUMB: f32 = 80.0;
 /// Width of a card, as Discord's.
 const CARD_WIDTH: f32 = 432.0;
+/// Widest code block.
+const CODE_WIDTH: f32 = 680.0;
 
 /// The size a card's small picture is shown at.
 pub(super) fn thumb_size(w: u32, h: u32) -> (f32, f32) {
@@ -1080,8 +1214,7 @@ pub(super) fn thumb_size(w: u32, h: u32) -> (f32, f32) {
 
 /// A page's preview or a bot's card: a coloured bar on the left, then
 /// site, author, title, text, fields, picture and footer. Texts go through
-/// the same mentions and spoilers as messages (bots' markdown is shown as
-/// it is written). Links are not opened: the page's address is shown.
+/// the same formatting, mentions and spoilers as messages.
 pub(super) fn card_view<'a>(
     card: media::EmbedCard,
     ctx: &Ctx,
@@ -1120,15 +1253,12 @@ pub(super) fn card_view<'a>(
     // Spoilers are numbered across the card's texts.
     let mut first = 0;
     let mut texts = |s: &str, size: f32| -> Element<'a, Message> {
-        let mut segs = segments(s, ctx);
-        for seg in &mut segs {
+        let mut read = blocks(s, ctx);
+        for seg in read.iter_mut().flat_map(|b| &mut b.segments) {
             seg.spoiler = seg.spoiler.map(|n| n + first);
         }
-        first += crate::text::spoiler_parts(s)
-            .iter()
-            .filter(|(_, n)| n.is_some())
-            .count();
-        rich_segments(segs, false, small_images, ctx.guild_id, spoilers, size)
+        first += crate::markdown::spoiler_count(s);
+        rich_blocks(read, false, small_images, ctx.guild_id, spoilers, size)
     };
     if let Some(d) = card.description {
         body = body.push(texts(&d, 13.0));

@@ -1877,7 +1877,7 @@ mod tests {
         let ctx = s.text_ctx(Some("1001"));
         assert!(ctx.mentions_me(&msg));
         assert_eq!(
-            crate::text::segments("<@&7>", &ctx)[0].kind,
+            crate::markdown::blocks("<@&7>", &ctx)[0].segments[0].kind,
             crate::text::SegmentKind::Mention(true)
         );
     }
