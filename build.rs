@@ -1,6 +1,6 @@
 //! Windows: links the app icon into the .exe files (Explorer, shortcuts,
 //! Start menu, task bar). `assets/icon.res` is made by `assets/make_icon.py`
-//! from `assets/icon.svg`: the build needs no resource compiler and no crate.
+//! from `assets/icon-source.png`: the build needs no resource compiler and no crate.
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.res");

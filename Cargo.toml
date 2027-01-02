@@ -35,7 +35,6 @@ assets = [
     ["target/release/rico-tui", "usr/bin/", "755"],
     ["packaging/linux/rico.desktop", "usr/share/applications/", "644"],
     ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/rico.png", "644"],
-    ["assets/icon.svg", "usr/share/icons/hicolor/scalable/apps/rico.svg", "644"],
     ["README.md", "usr/share/doc/rico/README.md", "644"],
     ["CHANGELOG.md", "usr/share/doc/rico/CHANGELOG.md", "644"],
 ]
@@ -50,7 +49,6 @@ assets = [
     { source = "target/release/rico-tui", dest = "/usr/bin/rico-tui", mode = "755" },
     { source = "packaging/linux/rico.desktop", dest = "/usr/share/applications/rico.desktop", mode = "644" },
     { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/rico.png", mode = "644" },
-    { source = "assets/icon.svg", dest = "/usr/share/icons/hicolor/scalable/apps/rico.svg", mode = "644" },
     { source = "LICENSE", dest = "/usr/share/licenses/rico/LICENSE", mode = "644", doc = true },
     { source = "README.md", dest = "/usr/share/doc/rico/README.md", mode = "644", doc = true },
 ]
@@ -164,7 +162,8 @@ windows-registry = "0.6"
 # The webcam in calls (Windows.Media.Capture, WinRT), on the `windows` crate
 # windows-capture already brings: only the features it needs, safe calls,
 # no `unsafe` of ours. Used by `capture::camera`, approved by the owner
-# (2026-12-11), and to read if Windows shows animations (`UISettings`).
+# (2026-12-11), to read if Windows shows animations (`UISettings`) and to
+# keep the screen on while a stream is watched (`DisplayRequest`).
 windows = { version = "0.62", features = [
     "Foundation_Collections",
     "Graphics_Imaging",
@@ -172,6 +171,7 @@ windows = { version = "0.62", features = [
     "Media_Capture_Frames",
     "Media_MediaProperties",
     "Storage_Streams",
+    "System_Display",
     "UI_ViewManagement",
 ] }
 # A 1 ms system timer during calls (timeBeginPeriod in winmm.dll): the 20 ms

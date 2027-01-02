@@ -275,6 +275,11 @@ impl Watching {
         self.list.iter().any(|w| w.ended_at.is_some())
     }
 
+    /// Some stream is being watched: not only ended ones.
+    pub fn any_live(&self) -> bool {
+        self.list.iter().any(|w| w.ended_at.is_none())
+    }
+
     /// The streams that ended long enough ago, taken out.
     pub fn take_ended(&mut self, now: Instant) -> Vec<WatchUi> {
         let users: Vec<String> = self

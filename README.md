@@ -495,9 +495,9 @@ confirmation (*More info → Run anyway*).
 
 ## Icon
 
-`assets/icon.svg` is the source of the app icon (a little gardener watering a
-flower). `python3 assets/make_icon.py` (needs `rsvg-convert` and Pillow)
-writes `icon.png` (window icon), `icon.ico` and `icon.res`, which `build.rs`
+`assets/icon-source.png` is the source of the app icon (a penguin with a
+bandana and a stick of dynamite), `icon-source-small.png` its face, for the
+sizes up to 32 pixels. `python3 assets/make_icon.py` (needs Pillow) writes `icon.png` (window icon), `icon.ico` and `icon.res`, which `build.rs`
 links into the Windows `.exe` files.
 
 ## License

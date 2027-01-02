@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
-"""Builds the app icon files from assets/icon.svg.
+"""Builds the app icon files from assets/icon-source.png.
 
     python3 assets/make_icon.py
 
-Needs `rsvg-convert` (librsvg) and Pillow. Writes, next to this script:
+Needs Pillow. Writes, next to this script:
 
 - icon.png  256x256, the window icon (embedded with include_bytes!);
 - icon.ico  every Windows size (16 to 256), for other uses;
 - icon.res  the same icons as a compiled Windows resource, linked into the
             .exe files by build.rs (Explorer, shortcuts, Start menu, task bar).
 
-Each size is rendered from the SVG (sharper than scaling one picture down).
+Up to 32 pixels they come from icon-source-small.png, a closer view of the
+face: the whole head would not be readable.
 The .res is written here instead of calling rc.exe at build time, so the build
 needs no resource compiler and no extra crate.
 """
 
 import io
 import struct
-import subprocess
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 HERE = Path(__file__).resolve().parent
-SVG = HERE / "icon.svg"
+SOURCE = HERE / "icon-source.png"
+SOURCE_SMALL = HERE / "icon-source-small.png"
+SMALL = 32
 SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
 
 RT_ICON = 3
@@ -31,12 +33,9 @@ RT_GROUP_ICON = 14
 
 
 def render(size: int) -> Image.Image:
-    png = subprocess.run(
-        ["rsvg-convert", "-w", str(size), "-h", str(size), str(SVG)],
-        check=True,
-        capture_output=True,
-    ).stdout
-    return Image.open(io.BytesIO(png)).convert("RGBA")
+    source = Image.open(SOURCE_SMALL if size <= SMALL else SOURCE).convert("RGBA")
+    scaled = source.resize((size, size), Image.Resampling.LANCZOS)
+    return scaled.filter(ImageFilter.UnsharpMask(radius=0.6, percent=60, threshold=0))
 
 
 def dib(img: Image.Image) -> bytes:

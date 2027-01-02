@@ -21,6 +21,9 @@ brackets are pull requests.
 - A call that is on shows in the list of the conversations and, in the chat,
   as a bar with Join. The history says how long a call lasted, or that you
   missed it, instead of "(system message)".
+- **The screen stays on while you watch a stream** (Windows): nobody touches
+  mouse and keyboard then, and Windows turned it off or went to sleep.
+- **New icon**: a penguin with a bandana and a stick of dynamite.
 
 ## 0.23.0 — 2026-12-29
 
