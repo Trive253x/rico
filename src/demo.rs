@@ -314,6 +314,16 @@ pub fn messages() -> Vec<(String, Vec<Message>)> {
     }]))
     .unwrap();
     help.push(spoiler);
+    help.push(msg(
+        61005,
+        UNREAD_CHANNEL,
+        &marco,
+        6,
+        "## Maintenance tonight\nThe server stops **at 22:00**, for *about* 20 minutes.\n> Save before you leave!\n\
+         What changes:\n- a new map\n- ~~old login~~ removed\n  - `config.toml` to rewrite\n\
+         ```toml\n[server]\nport = 7777\n```\nMore in [the guide](https://example.com/guide), \
+         or at https://example.com/help\n-# Questions? Ask Giulia",
+    ));
 
     let dm = vec![
         msg(70001, "5001", &giulia, 60, "Hi! Did you push the login branch?"),

@@ -85,10 +85,11 @@ use crate::discord::remote_auth::{self, AuthEvent};
 use crate::discord::rest::{self, ModAction, Rest};
 use crate::discord::voice::{self as voice_net, VoiceEvent};
 use crate::i18n::{self, t};
+use crate::markdown::{blocks, Block, BlockKind};
 use crate::session::Next;
 use crate::settings::{Settings, ThemeChoice};
 use crate::store::{first_selectable, ChannelRow, Store};
-use crate::text::{initials, segments, Ctx, Segment, SegmentKind, Target};
+use crate::text::{initials, Ctx, Segment, SegmentKind, Target};
 use crate::{config, media, permissions, Options};
 use anim::{animated, Animation};
 use motion::button;
@@ -677,6 +678,8 @@ pub enum Message {
     /// Writes `@someone` in the message being written.
     MentionUser(String),
     CopyUserId(String),
+    /// Copies a message's code block.
+    CopyCode(String),
     /// The push-to-talk key held (`true`) or let go, anywhere.
     PushToTalk(bool),
     /// A key pressed or let go in the window: for push-to-talk, or as the
@@ -1467,6 +1470,7 @@ impl Gui {
             | Message::MemberListMore
             | Message::MentionUser(..)
             | Message::CopyUserId(..)
+            | Message::CopyCode(..)
             | Message::Moderate(..)
             | Message::ConfirmModeration
             | Message::CancelModeration

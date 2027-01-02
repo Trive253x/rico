@@ -52,7 +52,7 @@ impl Gui {
                     // Hidden spoilers are downloaded only once shown.
                     let text_spoilers = chat::Spoilers::new(&m.id, "t", &self.revealed);
                     let link_shown = |link: Option<&str>| {
-                        link.and_then(|l| crate::text::link_spoiler(&m.content, l))
+                        link.and_then(|l| crate::markdown::link_spoiler(&m.content, l))
                             .is_none_or(|n| !text_spoilers.hidden(n))
                     };
                     let attachments = m

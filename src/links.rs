@@ -65,6 +65,18 @@ pub fn checked(raw: &str) -> Option<Link> {
     (url.len() <= MAX_LEN && url.chars().all(|c| c.is_ascii_graphic())).then_some(Link { url, host })
 }
 
+/// The name given to a link passes for an address of a site that is not
+/// `host`, such as `[discord.com/gift](https://elsewhere.example)`.
+pub fn names_another_site(name: &str, host: &str) -> bool {
+    name.split(|c: char| c.is_whitespace() || "/\\()<>\"'*_~`|?#:@,".contains(c))
+        .filter_map(|word| {
+            let word = word.trim_matches('.').to_lowercase();
+            let (_, end) = word.rsplit_once('.')?;
+            (end.chars().count() > 1 && end.chars().all(char::is_alphabetic)).then_some(word)
+        })
+        .any(|word| word.trim_start_matches("www.") != host.trim_start_matches("www."))
+}
+
 fn public_v4(ip: Ipv4Addr) -> bool {
     let [a, b, ..] = ip.octets();
     !(ip.is_private()
@@ -193,5 +205,26 @@ mod tests {
         assert!(l.host.starts_with("xn--"), "{}", l.host);
         let long = checked(&format!("https://example.com/{}", "a".repeat(400))).unwrap();
         assert!(shown(&long).ends_with('…'));
+    }
+
+    #[test]
+    fn names_that_pass_for_another_site() {
+        for name in [
+            "discord.com/gift",
+            "https://Discord.com",
+            "go to discord.gg now",
+            "**steam.com**",
+        ] {
+            assert!(names_another_site(name, "elsewhere.example"), "{name}");
+        }
+        for name in [
+            "guide",
+            "version 1.2",
+            "e.g. this",
+            "www.site.example/a",
+            "https://site.example",
+        ] {
+            assert!(!names_another_site(name, "site.example"), "{name}");
+        }
     }
 }

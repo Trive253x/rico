@@ -758,6 +758,10 @@ impl Gui {
                 self.status = Some((t("ID copied.", "ID copiato.").into(), false));
                 return iced::clipboard::write(user_id);
             }
+            Message::CopyCode(code) => {
+                self.status = Some((t("Code copied.", "Codice copiato.").into(), false));
+                return iced::clipboard::write(code);
+            }
             Message::Moderate(action) => return self.moderate(action, false),
             Message::ConfirmModeration => {
                 if let Some(action) = self.profile.as_mut().and_then(|p| p.pending.take()) {

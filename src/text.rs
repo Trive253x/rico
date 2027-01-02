@@ -9,6 +9,7 @@ use chrono::{DateTime, Datelike, Local, NaiveDate};
 
 use crate::discord::models::{kind, GuildEmoji, Role, User};
 use crate::i18n::t;
+use crate::markdown::{blocks, BlockKind, Style, TextLink};
 
 pub struct Ctx<'a> {
     pub users: &'a HashMap<String, User>,
@@ -44,6 +45,22 @@ pub struct Segment {
     /// Inside the message's `n`-th spoiler (`||…||`, from 0): hidden until
     /// clicked.
     pub spoiler: Option<usize>,
+    pub style: Style,
+    pub link: Option<TextLink>,
+}
+
+impl Segment {
+    pub fn new(text: String, kind: SegmentKind) -> Self {
+        Self {
+            text,
+            kind,
+            emoji: None,
+            target: None,
+            spoiler: None,
+            style: Style::default(),
+            link: None,
+        }
+    }
 }
 
 /// What a mention points to.
@@ -72,20 +89,35 @@ impl Ctx<'_> {
     }
 }
 
-/// Text with the tags replaced and spoilers hidden (`▒` for each
-/// character): for one-line previews, notifications and the terminal.
+/// The text without formatting marks, tags replaced and spoilers hidden (`▒`
+/// for each character): for one-line previews, notifications and the
+/// terminal, where a link's name is followed by its address.
 pub fn render_content(s: &str, ctx: &Ctx) -> String {
-    segments(s, ctx)
-        .into_iter()
-        .map(|seg| match seg.spoiler {
-            Some(_) => seg
-                .text
-                .chars()
-                .map(|c| if c == '\n' { c } else { '▒' })
-                .collect(),
-            None => seg.text,
-        })
-        .collect()
+    let mut out = String::new();
+    for (i, block) in blocks(s, ctx).into_iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        if block.quote {
+            out.push_str("> ");
+        }
+        if let BlockKind::Item { level, sign } = &block.kind {
+            let _ = write!(out, "{:1$}{sign} ", "", level * 2);
+        }
+        let mut segs = block.segments.into_iter().peekable();
+        while let Some(seg) = segs.next() {
+            if seg.spoiler.is_some() {
+                out.extend(seg.text.chars().map(|c| if c == '\n' { c } else { '▒' }));
+                continue;
+            }
+            out.push_str(&seg.text);
+            let last = segs.peek().is_none_or(|next| next.link != seg.link);
+            if let Some(link) = seg.link.filter(|l| l.named && last) {
+                let _ = write!(out, " ({})", link.url);
+            }
+        }
+    }
+    out
 }
 
 /// What a message about a call says, and whether we missed it.
@@ -119,122 +151,13 @@ pub fn call_note(m: &crate::discord::models::Message, me: Option<&str>) -> (Stri
     )
 }
 
-/// Most spoilers counted in a message: beyond them `||` stays as text.
-pub const MAX_SPOILERS: usize = 200;
-
-/// The text in parts, each in a spoiler (its number) or not. As Discord: a
-/// `||` with no closing one stays as text, and `||||` is not a spoiler.
-pub fn spoiler_parts(s: &str) -> Vec<(&str, Option<usize>)> {
-    let mut parts = Vec::new();
-    let mut rest = s;
-    let mut n = 0;
-    while n < MAX_SPOILERS {
-        let Some(open) = rest.find("||") else { break };
-        let inner = &rest[open + 2..];
-        let Some(close) = inner.find("||") else { break };
-        if close == 0 {
-            // `||||`: kept as text.
-            parts.push((&rest[..open + 4], None));
-            rest = &inner[2..];
-            continue;
-        }
-        if open > 0 {
-            parts.push((&rest[..open], None));
-        }
-        parts.push((&inner[..close], Some(n)));
-        n += 1;
-        rest = &inner[close + 2..];
-    }
-    if !rest.is_empty() {
-        parts.push((rest, None));
-    }
-    parts
-}
-
-/// The spoiler a link is written in, if any: its preview is hidden too.
-pub fn link_spoiler(content: &str, link: &str) -> Option<usize> {
-    if link.is_empty() {
-        return None;
-    }
-    spoiler_parts(content)
-        .into_iter()
-        .find_map(|(part, n)| n.filter(|_| part.contains(link)))
-}
-
-/// Splits the text into segments: plain text and tags made readable, each
-/// marked with the spoiler it is in.
-pub fn segments(s: &str, ctx: &Ctx) -> Vec<Segment> {
-    let mut out = Vec::new();
-    for (part, spoiler) in spoiler_parts(s) {
-        let start = out.len();
-        out.extend(tag_segments(part, ctx));
-        for seg in &mut out[start..] {
-            seg.spoiler = spoiler;
-        }
-    }
-    out
-}
-
-/// Plain text and tags made readable (no spoilers).
-fn tag_segments(s: &str, ctx: &Ctx) -> Vec<Segment> {
-    let mut out: Vec<Segment> = Vec::new();
-    let mut plain = String::new();
-    let mut rest = s;
-    while let Some(start) = rest.find('<') {
-        plain.push_str(&rest[..start]);
-        let tail = &rest[start..];
-        match tail.find('>') {
-            Some(end) if end <= 80 => {
-                match replace_tag(&tail[1..end], ctx) {
-                    Some(seg) => {
-                        if !plain.is_empty() {
-                            out.push(Segment {
-                                text: std::mem::take(&mut plain),
-                                kind: SegmentKind::Plain,
-                                emoji: None,
-                                target: None,
-                                spoiler: None,
-                            });
-                        }
-                        out.push(seg);
-                    }
-                    None => plain.push_str(&tail[..=end]),
-                }
-                rest = &tail[end + 1..];
-            }
-            _ => {
-                plain.push('<');
-                rest = &tail[1..];
-            }
-        }
-    }
-    plain.push_str(rest);
-    if !plain.is_empty() {
-        out.push(Segment {
-            text: plain,
-            kind: SegmentKind::Plain,
-            emoji: None,
-            target: None,
-            spoiler: None,
-        });
-    }
-    out
-}
-
 fn all_digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn replace_tag(inner: &str, ctx: &Ctx) -> Option<Segment> {
-    let seg = |text: String, kind| {
-        Some(Segment {
-            text,
-            kind,
-            emoji: None,
-            target: None,
-            spoiler: None,
-        })
-    };
+/// What a tag (without `<` and `>`) becomes; `None` if it is not one.
+pub(crate) fn replace_tag(inner: &str, ctx: &Ctx) -> Option<Segment> {
+    let seg = |text: String, kind| Some(Segment::new(text, kind));
     if let Some(id) = inner.strip_prefix("@&") {
         if !all_digits(id) {
             return None;
@@ -247,11 +170,8 @@ fn replace_tag(inner: &str, ctx: &Ctx) -> Option<Segment> {
             .map_or_else(|| t("unknown-role", "ruolo-sconosciuto"), |r| r.name.as_str());
         let mine = ctx.my_roles.iter().any(|r| r == id);
         return Some(Segment {
-            text: format!("@{name}"),
-            kind: SegmentKind::Mention(mine),
-            emoji: None,
             target: Some(Target::Role(id.to_string())),
-            spoiler: None,
+            ..Segment::new(format!("@{name}"), SegmentKind::Mention(mine))
         });
     }
     if let Some(id) = inner.strip_prefix('@') {
@@ -264,11 +184,8 @@ fn replace_tag(inner: &str, ctx: &Ctx) -> Option<Segment> {
             .get(id)
             .map_or_else(|| t("user", "utente"), User::display_name);
         return Some(Segment {
-            text: format!("@{name}"),
-            kind: SegmentKind::Mention(ctx.me == Some(id)),
-            emoji: None,
             target: Some(Target::User(id.to_string())),
-            spoiler: None,
+            ..Segment::new(format!("@{name}"), SegmentKind::Mention(ctx.me == Some(id)))
         });
     }
     if let Some(id) = inner.strip_prefix('#') {
@@ -293,15 +210,12 @@ fn replace_tag(inner: &str, ctx: &Ctx) -> Option<Segment> {
     let (name, id) = emoji.rsplit_once(':')?;
     if all_digits(id) && !name.is_empty() {
         Some(Segment {
-            text: format!(":{name}:"),
-            kind: SegmentKind::Emoji,
             emoji: Some(CustomEmoji {
                 id: id.to_string(),
                 name: name.to_string(),
                 animated,
             }),
-            target: None,
-            spoiler: None,
+            ..Segment::new(format!(":{name}:"), SegmentKind::Emoji)
         })
     } else {
         None
@@ -322,8 +236,9 @@ pub fn custom_emojis(s: &str) -> Vec<CustomEmoji> {
         my_roles: &[],
         guild_id: None,
     };
-    segments(s, &ctx)
+    blocks(s, &ctx)
         .into_iter()
+        .flat_map(|b| b.segments)
         .filter_map(|seg| seg.emoji)
         .collect()
 }
@@ -443,29 +358,9 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn spoilers_are_found_like_discord() {
-        let parts = |s| spoiler_parts(s);
-        assert_eq!(
-            parts("a ||b|| c"),
-            vec![("a ", None), ("b", Some(0)), (" c", None)]
-        );
-        assert_eq!(
-            parts("||x|| and ||y||"),
-            vec![("x", Some(0)), (" and ", None), ("y", Some(1))]
-        );
-        // Unclosed, empty, and nothing.
-        assert_eq!(parts("a ||b"), vec![("a ||b", None)]);
-        assert_eq!(parts("a |||| b"), vec![("a ||||", None), (" b", None)]);
-        assert_eq!(parts(""), vec![]);
-        // Bounded: a message full of pairs stops counting.
-        let many = "||x||".repeat(MAX_SPOILERS + 10);
-        let found = parts(&many).iter().filter(|(_, n)| n.is_some()).count();
-        assert_eq!(found, MAX_SPOILERS);
-        assert_eq!(
-            parts(&many).iter().map(|(t, _)| t.len()).sum::<usize>(),
-            MAX_SPOILERS + 10 * 5
-        );
+    /// The first block's segments.
+    fn segments(s: &str, c: &Ctx) -> Vec<Segment> {
+        blocks(s, c).remove(0).segments
     }
 
     #[test]
@@ -480,9 +375,14 @@ mod tests {
             guild_id: None,
         };
         assert_eq!(render_content("the end: ||he dies||!", &c), "the end: ▒▒▒▒▒▒▒!");
-        assert_eq!(link_spoiler("a ||https://x.y/1|| b", "https://x.y/1"), Some(0));
-        assert_eq!(link_spoiler("https://x.y/1 ||z||", "https://x.y/1"), None);
-        assert_eq!(link_spoiler("||z||", ""), None);
+        // No marks; a name does not hide where its link goes.
+        assert_eq!(
+            render_content(
+                "# **a**\n> - `b`\n[c *d*](https://x.example/) ||[e](https://y.example/)||",
+                &c
+            ),
+            "a\n> • b\nc d (https://x.example/) ▒"
+        );
         // Tags inside a spoiler belong to it.
         let segs = segments("||<#5> x|| y", &c);
         assert_eq!(segs.iter().filter(|s| s.spoiler == Some(0)).count(), 2);

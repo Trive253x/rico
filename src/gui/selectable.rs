@@ -26,6 +26,8 @@ use super::style::pal;
 type Paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph;
 type Cursor = cosmic_text::Cursor;
 
+const HINT_SIZE: Pixels = Pixels(12.0);
+
 /// Selectable text made of spans; a span's link is the message it sends
 /// when clicked.
 pub struct Selectable<'a, Message: Clone + 'static> {
@@ -33,6 +35,8 @@ pub struct Selectable<'a, Message: Clone + 'static> {
     size: Option<Pixels>,
     line_height: LineHeight,
     hovered_link: Option<usize>,
+    /// Shown under the mouse on the span with the same position.
+    hints: Vec<Option<String>>,
 }
 
 pub fn selectable<Message: Clone + 'static>(spans: Vec<Span<'_, Message, Font>>) -> Selectable<'_, Message> {
@@ -41,6 +45,7 @@ pub fn selectable<Message: Clone + 'static>(spans: Vec<Span<'_, Message, Font>>)
         size: None,
         line_height: LineHeight::default(),
         hovered_link: None,
+        hints: Vec::new(),
     }
 }
 
@@ -48,6 +53,68 @@ impl<Message: Clone + 'static> Selectable<'_, Message> {
     pub fn size(mut self, size: impl Into<Pixels>) -> Self {
         self.size = Some(size.into());
         self
+    }
+
+    /// What to show under the mouse on each span (where a link goes).
+    pub fn hints(mut self, hints: Vec<Option<String>>) -> Self {
+        self.hints = hints;
+        self
+    }
+
+    /// The hint of the span under the mouse, in a box below it, over
+    /// whatever follows.
+    fn draw_hint(
+        &self,
+        state: &State<Message>,
+        renderer: &mut Renderer,
+        layout: Layout<'_>,
+        viewport: &Rectangle,
+    ) {
+        let Some(index) = self.hovered_link else { return };
+        let Some(hint) = self.hints.get(index).and_then(Option::as_deref) else {
+            return;
+        };
+        let Some(link) = state.paragraph.span_bounds(index).last().copied() else {
+            return;
+        };
+        let pad = Vector::new(8.0, 4.0);
+        let room = Size::new((viewport.width - 4.0 * pad.x).clamp(40.0, 480.0), f32::INFINITY);
+        let font = iced::advanced::text::Renderer::default_font(renderer);
+        let shown = Paragraph::with_text(text(hint, room, HINT_SIZE, LineHeight::default(), font));
+        let size = shown.min_bounds() + Size::new(2.0 * pad.x, 2.0 * pad.y);
+        let at = layout.position() + Vector::new(link.x, link.y + link.height + 4.0);
+        // Within what is visible: above the link if there is no room below.
+        let x = at.x.min(viewport.x + viewport.width - size.width).max(viewport.x);
+        let y = if at.y + size.height > viewport.y + viewport.height {
+            at.y - link.height - size.height - 8.0
+        } else {
+            at.y
+        };
+        let bounds = Rectangle::new(Point::new(x, y), size);
+        renderer.with_layer(*viewport, |renderer| {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: iced::border::rounded(6).width(1).color(pal::border()),
+                    ..Default::default()
+                },
+                pal::title(),
+            );
+            // Drawn later than here: it must own its text.
+            iced::advanced::text::Renderer::fill_text(
+                renderer,
+                text(
+                    hint.to_string(),
+                    shown.min_bounds() + Size::new(1.0, 1.0),
+                    HINT_SIZE,
+                    LineHeight::default(),
+                    font,
+                ),
+                bounds.position() + pad,
+                pal::text(),
+                *viewport,
+            );
+        });
     }
 }
 
@@ -295,6 +362,7 @@ impl<Message: Clone + 'static> Widget<Message, Theme, Renderer> for Selectable<'
             core_text::Style::default(),
             viewport,
         );
+        self.draw_hint(state, renderer, layout, viewport);
     }
 
     fn update(
@@ -311,12 +379,12 @@ impl<Message: Clone + 'static> Widget<Message, Theme, Renderer> for Selectable<'
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State<Message>>();
 
-        let was_hovered = self.hovered_link.is_some();
+        let was_hovered = self.hovered_link;
         self.hovered_link = cursor.position_in(bounds).and_then(|p| {
             let span = state.paragraph.hit_span(p)?;
             self.spans.get(span)?.link.is_some().then_some(span)
         });
-        if was_hovered != self.hovered_link.is_some() {
+        if was_hovered != self.hovered_link {
             shell.request_redraw();
         }
 

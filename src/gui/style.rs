@@ -417,6 +417,24 @@ pub const SEMIBOLD: Font = Font {
     ..Font::DEFAULT
 };
 
+/// Behind code: darker than the chat, or the header's colour on the light
+/// themes and the black one.
+pub fn code_bg() -> iced::Color {
+    let bg = pal::bg();
+    if (0.03..0.5).contains(&bg.g) {
+        iced::Color::from_rgb(bg.r * 0.75, bg.g * 0.75, bg.b * 0.75)
+    } else {
+        pal::title()
+    }
+}
+
+/// Code: the system's own face on Windows, where the generic one is Courier.
+pub const MONO: Font = if cfg!(windows) {
+    Font::with_name("Consolas")
+} else {
+    Font::MONOSPACE
+};
+
 pub fn theme() -> Theme {
     Theme::custom(
         "rico".to_string(),
