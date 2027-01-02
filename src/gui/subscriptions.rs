@@ -222,7 +222,9 @@ impl Gui {
         if self.role_view.is_some() {
             subs.push(on_escape!(Message::CloseRole));
         }
-        if self.profile.is_some() {
+        if self.social.window.is_some() {
+            subs.push(on_escape!(Message::Social(super::social::SocialMsg::Close)));
+        } else if self.profile.is_some() {
             subs.push(on_escape!(Message::CloseProfile));
         }
         // Esc closes the full-screen view (even if the text field has focus).

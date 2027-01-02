@@ -254,7 +254,7 @@ pub fn corner(at: Point, size: Size, rows: usize) -> Point {
 
 /// One line of a menu: a separator, an action, or someone's volume.
 #[derive(Debug, Clone)]
-enum Line {
+pub(super) enum Line {
     Split,
     Item {
         label: &'static str,
@@ -339,7 +339,7 @@ pub fn view(menu: &Menu) -> Element<'_, Message> {
 }
 
 /// A menu at `at`, as a layer of the whole window.
-fn layer<'a>(at: Point, lines: Vec<Line>, close: Message) -> Element<'a, Message> {
+pub(super) fn layer<'a>(at: Point, lines: Vec<Line>, close: Message) -> Element<'a, Message> {
     iced::widget::stack![
         mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
             .on_press(close.clone())
@@ -410,6 +410,16 @@ pub enum UserAction {
     Mention,
     /// Opens the direct messages with them (made if there are none yet).
     Message,
+    /// Their profile, on the field of our nickname for them or of the note.
+    Nickname,
+    Note,
+    /// A new group with them.
+    Group,
+    /// Hides their messages (`true`) without them knowing, or shows them.
+    Ignore(bool),
+    /// Asks first.
+    Block,
+    Unblock,
     /// Mute or unmute them in calls, only for us.
     LocalMute(bool),
     /// The code that verifies their end-to-end encryption key in our call.
@@ -433,6 +443,13 @@ impl UserAction {
             Self::Profile => t("Profile", "Profilo"),
             Self::Mention => t("Mention", "Menziona"),
             Self::Message => t("Message", "Messaggio"),
+            Self::Nickname => t("Nickname…", "Soprannome…"),
+            Self::Note => t("Note…", "Nota…"),
+            Self::Group => t("New group with them…", "Nuovo gruppo insieme…"),
+            Self::Ignore(true) => t("Ignore", "Ignora"),
+            Self::Ignore(false) => t("Stop ignoring", "Non ignorare più"),
+            Self::Block => t("Block…", "Blocca…"),
+            Self::Unblock => t("Unblock", "Sblocca"),
             Self::LocalMute(true) => t("Mute (only for you)", "Silenzia (solo per te)"),
             Self::LocalMute(false) => t("Unmute (only for you)", "Riattiva (solo per te)"),
             Self::Verify => t(
@@ -457,6 +474,7 @@ impl UserAction {
         matches!(
             self,
             Self::Disconnect
+                | Self::Block
                 | Self::Timeout
                 | Self::Kick
                 | Self::Ban
@@ -469,10 +487,12 @@ impl UserAction {
     fn group(self) -> u8 {
         match self {
             Self::Profile | Self::Mention | Self::Message => 0,
-            Self::LocalMute(_) | Self::Verify => 1,
-            Self::ServerMute(_) | Self::ServerDeafen(_) | Self::Disconnect => 2,
-            Self::Timeout | Self::Kick | Self::Ban => 3,
-            Self::CopyName | Self::CopyId => 4,
+            Self::Nickname | Self::Note | Self::Group => 1,
+            Self::LocalMute(_) | Self::Verify => 2,
+            Self::ServerMute(_) | Self::ServerDeafen(_) | Self::Disconnect => 3,
+            Self::Timeout | Self::Kick | Self::Ban => 4,
+            Self::Ignore(_) | Self::Block | Self::Unblock => 5,
+            Self::CopyName | Self::CopyId => 6,
         }
     }
 }

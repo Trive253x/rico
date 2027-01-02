@@ -330,7 +330,7 @@ pub(super) fn poll_view<'a>(
 }
 
 /// The circle (or square, with more answers) of an answer.
-fn mark<'a>(on: bool, several: bool) -> Element<'a, Message> {
+pub(super) fn mark<'a>(on: bool, several: bool) -> Element<'a, Message> {
     let (width, colour) = if on {
         (5.0, pal::accent())
     } else {

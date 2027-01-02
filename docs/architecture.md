@@ -21,6 +21,7 @@ src/
 ├── store/friends.rs        friends, friend requests, blocked people, friends' status
 ├── store/mentions.rs       who and which roles the `@` list offers in a channel
 ├── store/reads.rs          read positions, mentions, notification settings
+├── store/groups.rs         private groups: who is in them, what we can do
 ├── store/threads.rs        threads: permissions from the channel, membership
 ├── text.rs                 Discord tags (<@id>, <#id>, <:emoji:id>, <t:…>)
 │                           made readable; `:name:` → server emoji when sending
@@ -103,6 +104,7 @@ src/
 │   ├── compose.rs          reply, edit and delete bars, files to upload,
 │   │                       actions over the message under the mouse
 │   ├── mention.rs          the `@` list over the message field, tags on sending
+│   ├── social.rs           blocking, nicknames, notes, private groups, invites
 │   ├── specials.rs         polls, voice messages, stickers, forwarded messages
 │   ├── selectable.rs       message text that can be selected and copied
 │   ├── profile.rs          user profile card (account and server profile)

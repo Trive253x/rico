@@ -110,7 +110,7 @@ pub fn ready() -> Ready {
         ],
         "private_channels": [
             {"id": "5001", "type": 1, "recipient_ids": ["901"], "last_message_id": "70012"},
-            {"id": "5002", "type": 3, "name": "Client project", "recipient_ids": ["901", "902"], "last_message_id": "70001"}
+            {"id": "5002", "type": 3, "name": "Client project", "owner_id": "900", "recipient_ids": ["901", "902"], "last_message_id": "70001"}
         ],
         "users": [
             {"id": "901", "username": "giulia.dev", "global_name": "Giulia", "avatar": "a1b2c3d4e5f60718293a4b5c6d7e8f90"},
@@ -180,6 +180,7 @@ pub fn messages() -> Vec<(String, Vec<Message>)> {
     let giulia = user("901", "giulia.dev", "Giulia");
     let marco = user("902", "marco_ops", "Marco");
     let me = user(ME, "tommaso", "Tommaso");
+    let spam = user("906", "spam.bot.42", "spam.bot.42");
 
     let mut general = vec![
         msg(
@@ -335,6 +336,16 @@ pub fn messages() -> Vec<(String, Vec<Message>)> {
         help.push(m);
     }
     help.extend(specials(&giulia, &marco));
+
+    help.push(msg(61014, UNREAD_CHANNEL, &spam, 1, "Free things, click here!!!"));
+    help.push(msg(61015, UNREAD_CHANNEL, &spam, 1, "Really free"));
+    help.push(msg(
+        61016,
+        UNREAD_CHANNEL,
+        &giulia,
+        0,
+        "Come here too: https://discord.gg/rust-it",
+    ));
 
     let dm = vec![
         msg(70001, "5001", &giulia, 60, "Hi! Did you push the login branch?"),
@@ -498,6 +509,15 @@ pub fn gif_embed(content: &str) -> Option<Embed> {
         "video": {"url": "demo://ferris.mp4", "width": 320, "height": 200}
     }))
     .ok()
+}
+
+/// Where any invite leads in the demo.
+pub fn invite(code: &str) -> crate::discord::models::Invite {
+    serde_json::from_value(json!({
+        "code": code, "guild": {"id": "400", "name": "Rust Italia"}, "channel": {"name": "welcome"},
+        "approximate_member_count": 2840, "approximate_presence_count": 312
+    }))
+    .unwrap()
 }
 
 /// A poll, a forwarded message, a voice message and a sticker.

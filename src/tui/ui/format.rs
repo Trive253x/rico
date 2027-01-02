@@ -37,7 +37,11 @@ fn day_separator(day: NaiveDate, width: usize) -> Line<'static> {
     Line::styled(line, Style::new().fg(MUTED))
 }
 
-pub fn message_lines(msgs: &[Message], width: usize, ctx: &Ctx) -> Vec<Line<'static>> {
+pub fn message_lines<'m>(
+    msgs: impl IntoIterator<Item = &'m Message>,
+    width: usize,
+    ctx: &Ctx,
+) -> Vec<Line<'static>> {
     let width = width.max(12);
     let body_width = width - 2;
     let mut out: Vec<Line<'static>> = Vec::new();

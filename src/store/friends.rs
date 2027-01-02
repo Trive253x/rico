@@ -1,7 +1,7 @@
 //! Friends, friend requests and blocked people: the data behind the Friends
 //! view, shared by the GUI and the terminal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::Store;
 use crate::discord::member_list::{activity_line, Status};
@@ -47,6 +47,8 @@ pub struct Friends {
     order: Vec<String>,
     /// Only for friends.
     presence: HashMap<String, FriendPresence>,
+    /// People we ignore, friends or not.
+    ignored: HashSet<String>,
 }
 
 impl Store {
@@ -76,6 +78,7 @@ impl Store {
 
     /// `RELATIONSHIP_REMOVE`, or our own removal that succeeded.
     pub fn remove_relationship(&mut self, id: &str) {
+        self.friends.ignored.remove(id);
         if self.friends.relations.remove(id).is_some() {
             self.friends.presence.remove(id);
             self.friends.order.retain(|x| x != id);
@@ -90,6 +93,30 @@ impl Store {
     /// What this person is to us.
     pub fn relation(&self, user_id: &str) -> Option<RelationKind> {
         self.friends.relations.get(user_id).map(|r| r.kind)
+    }
+
+    pub fn is_ignored(&self, user_id: &str) -> bool {
+        self.friends.ignored.contains(user_id)
+    }
+
+    /// Their messages are hidden: we blocked or ignore them.
+    pub fn is_hidden(&self, user_id: &str) -> bool {
+        self.is_ignored(user_id) || self.relation(user_id) == Some(RelationKind::Blocked)
+    }
+
+    /// We ignore them, or no longer.
+    pub fn set_ignored(&mut self, user_id: &str, ignored: bool) {
+        if !ignored {
+            self.friends.ignored.remove(user_id);
+        } else if self.friends.ignored.len() < MAX_RELATIONS {
+            self.friends.ignored.insert(user_id.to_string());
+        }
+    }
+
+    /// The nickname we gave them, if any.
+    pub fn nickname(&self, user_id: &str) -> Option<&str> {
+        let r = self.friends.relations.get(user_id)?;
+        r.nickname.as_deref().filter(|n| !n.trim().is_empty())
     }
 
     /// Friend requests waiting for our answer.
@@ -130,13 +157,7 @@ impl Store {
 
     /// The name to show: our nickname for them, else their display name.
     pub fn friend_name(&self, user_id: &str) -> String {
-        if let Some(n) = self
-            .friends
-            .relations
-            .get(user_id)
-            .and_then(|r| r.nickname.as_deref())
-            .filter(|n| !n.trim().is_empty())
-        {
+        if let Some(n) = self.nickname(user_id) {
             return n.to_string();
         }
         self.users.get(user_id).map_or_else(
@@ -149,6 +170,9 @@ impl Store {
     fn insert_relation(&mut self, r: Relationship) -> bool {
         if !crate::media::valid_id(&r.id) {
             return false;
+        }
+        if let Some(ignored) = r.user_ignored {
+            self.set_ignored(&r.id, ignored);
         }
         let Some(kind) = RelationKind::from_code(r.kind) else {
             // A kind we do not show (or a missing one): never a friend.
@@ -165,11 +189,10 @@ impl Store {
         if let Some(u) = r.user.filter(|u| u.id == r.id) {
             self.remember_user(u);
         }
-        let nickname = r.nickname.filter(|n| !n.is_empty());
-        let nickname = match (nickname, self.friends.relations.get(&r.id)) {
+        let nickname = match (r.nickname, self.friends.relations.get(&r.id)) {
             // `RELATIONSHIP_UPDATE` may leave the nickname out: keep ours.
             (None, Some(old)) if old.kind == kind => old.nickname.clone(),
-            (n, _) => n,
+            (n, _) => n.flatten().filter(|n| !n.is_empty()),
         };
         self.friends.relations.insert(r.id, Relation { kind, nickname });
         true
@@ -287,7 +310,7 @@ mod tests {
     fn nickname_and_limit() {
         let mut s = Store::default();
         let mut r = rel("10", 1, Some("zed"));
-        r.nickname = Some("Zio".into());
+        r.nickname = Some(Some("Zio".into()));
         s.set_relationships(vec![r], &[]);
         assert_eq!(s.friend_name("10"), "Zio");
         // An update without the nickname keeps it.

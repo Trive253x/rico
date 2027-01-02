@@ -65,6 +65,35 @@ pub fn checked(raw: &str) -> Option<Link> {
     (url.len() <= MAX_LEN && url.chars().all(|c| c.is_ascii_graphic())).then_some(Link { url, host })
 }
 
+/// The code of an invite: letters, digits and `-`.
+pub fn valid_invite(code: &str) -> bool {
+    (2..=64).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// The code in the address of an invite to a server.
+pub fn invite_code(link: &str) -> Option<String> {
+    let link = checked(link)?;
+    let path = Url::parse(&link.url).ok()?.path().to_string();
+    let code = match link.host.trim_start_matches("www.") {
+        "discord.gg" => path.strip_prefix('/')?,
+        "discord.com" | "discordapp.com" => path.strip_prefix("/invite/")?,
+        _ => return None,
+    };
+    let code = code.trim_end_matches('/');
+    valid_invite(code).then(|| code.to_string())
+}
+
+/// What someone wrote as an invite: its address, with or without `https://`,
+/// or only the code.
+pub fn written_invite(text: &str) -> Option<String> {
+    let text = text.trim();
+    if valid_invite(text) {
+        return Some(text.to_string());
+    }
+    let whole = format!("https://{text}");
+    invite_code(if text.contains("://") { text } else { &whole })
+}
+
 /// The name given to a link passes for an address of a site that is not
 /// `host`, such as `[discord.com/gift](https://elsewhere.example)`.
 pub fn names_another_site(name: &str, host: &str) -> bool {
@@ -205,6 +234,31 @@ mod tests {
         assert!(l.host.starts_with("xn--"), "{}", l.host);
         let long = checked(&format!("https://example.com/{}", "a".repeat(400))).unwrap();
         assert!(shown(&long).ends_with('…'));
+    }
+
+    #[test]
+    fn invites() {
+        for link in [
+            "https://discord.gg/rust-it",
+            "https://discord.com/invite/rust-it",
+            "http://www.discordapp.com/invite/rust-it/?event=1",
+        ] {
+            assert_eq!(invite_code(link).as_deref(), Some("rust-it"), "{link}");
+        }
+        for link in [
+            "https://discord.gg/",
+            "https://discord.gg/a/b",
+            "https://discord.com/channels/1/2",
+            "https://discord.gg.example.com/rust-it",
+            "https://example.com/invite/rust-it",
+            "https://discord.gg/%2e%2e",
+        ] {
+            assert_eq!(invite_code(link), None, "{link}");
+        }
+        assert_eq!(written_invite(" discord.gg/abc ").as_deref(), Some("abc"));
+        assert_eq!(written_invite("abc").as_deref(), Some("abc"));
+        assert_eq!(written_invite("a b"), None);
+        assert_eq!(written_invite("../users/@me"), None);
     }
 
     #[test]

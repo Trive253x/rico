@@ -1,5 +1,6 @@
 //! REST API client (history, sending messages, profile).
 
+use crate::discord::models::Invite;
 use std::fmt::{self, Write as _};
 use std::{sync::Arc, time::Duration};
 
@@ -267,16 +268,37 @@ impl Rest {
         self.request(method, path, body.map(Body::Json)).await
     }
 
+    /// As [`call`](Self::call), but never again by itself: for what Discord
+    /// watches most against spam (joining servers, making groups).
+    async fn call_once<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<T> {
+        self.request_up_to(1, method, path, body.map(Body::Json)).await
+    }
+
     async fn request<T: DeserializeOwned>(
         &self,
         method: Method,
         path: &str,
         body: Option<Body<'_>>,
     ) -> Result<T> {
-        // Rate limit: on 429 wait `retry_after` and try again (at most 3
-        // times). A 429 means Discord did not carry out the request, so trying
-        // again cannot duplicate a message.
-        for _ in 0..3 {
+        self.request_up_to(3, method, path, body).await
+    }
+
+    async fn request_up_to<T: DeserializeOwned>(
+        &self,
+        times: u32,
+        method: Method,
+        path: &str,
+        body: Option<Body<'_>>,
+    ) -> Result<T> {
+        // Rate limit: on 429 wait `retry_after` and try again (at most
+        // `times`). A 429 means Discord did not carry out the request, so
+        // trying again cannot duplicate a message.
+        for time in 1..=times {
             let mut req = self
                 .http
                 .request(method.clone(), format!("{API}{path}"))
@@ -296,6 +318,9 @@ impl Rest {
             let status = resp.status();
 
             if status == StatusCode::TOO_MANY_REQUESTS {
+                if time == times {
+                    break;
+                }
                 let retry = resp
                     .json::<Value>()
                     .await
@@ -634,6 +659,106 @@ impl Rest {
         .map(drop)
     }
 
+    /// Blocks someone; a friend is no longer one.
+    pub async fn block(&self, user_id: &str) -> Result<()> {
+        let body = json!({ "type": 2 });
+        self.call::<Value>(Method::PUT, &relationship_path(user_id)?, Some(&body))
+            .await
+            .map(drop)
+    }
+
+    /// Ignores someone, or no longer.
+    pub async fn ignore(&self, user_id: &str, ignored: bool) -> Result<()> {
+        let method = if ignored { Method::PUT } else { Method::DELETE };
+        let path = format!("{}/ignore", relationship_path(user_id)?);
+        self.call::<Value>(method, &path, None).await.map(drop)
+    }
+
+    /// The nickname we give a friend; empty takes it away.
+    pub async fn set_nickname(&self, user_id: &str, nickname: &str) -> Result<()> {
+        let body = json!({ "nickname": Some(nickname).filter(|n| !n.is_empty()) });
+        self.call::<Value>(Method::PATCH, &relationship_path(user_id)?, Some(&body))
+            .await
+            .map(drop)
+    }
+
+    /// Our note about someone, empty if there is none.
+    pub async fn note(&self, user_id: &str) -> Result<String> {
+        #[derive(Default, Deserialize)]
+        struct Note {
+            #[serde(default)]
+            note: Option<String>,
+        }
+        match self.call::<Note>(Method::GET, &note_path(user_id)?, None).await {
+            Ok(n) => Ok(n.note.unwrap_or_default()),
+            Err(e) if e.is::<NotFound>() => Ok(String::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub async fn set_note(&self, user_id: &str, note: &str) -> Result<()> {
+        let body = json!({ "note": note });
+        self.call::<Value>(Method::PUT, &note_path(user_id)?, Some(&body))
+            .await
+            .map(drop)
+    }
+
+    /// What an invite leads to. Asked only when the user looks at it.
+    pub async fn invite(&self, code: &str) -> Result<Invite> {
+        let path = format!("{}?with_counts=true", invite_path(code)?);
+        self.call_once(Method::GET, &path, None).await
+    }
+
+    /// Joins the server of an invite (only on a click of the user).
+    pub async fn join(&self, code: &str) -> Result<Invite> {
+        self.call_once(Method::POST, &invite_path(code)?, Some(&json!({})))
+            .await
+    }
+
+    /// Makes a private group with these friends (only on a click of the user).
+    pub async fn new_group(&self, people: &[String]) -> Result<Channel> {
+        if people.len() < 2 || !people.iter().all(|p| crate::media::valid_id(p)) {
+            bail!("invalid id");
+        }
+        let body = json!({ "recipients": people });
+        self.call_once(Method::POST, "/users/@me/channels", Some(&body))
+            .await
+    }
+
+    /// Puts someone in a group, or takes them out.
+    pub async fn group_person(&self, channel_id: &str, user_id: &str, add: bool) -> Result<()> {
+        if !crate::media::valid_id(channel_id) || !crate::media::valid_id(user_id) {
+            bail!("invalid id");
+        }
+        let method = if add { Method::PUT } else { Method::DELETE };
+        let path = format!("/channels/{channel_id}/recipients/{user_id}");
+        self.call_once::<Value>(method, &path, None).await.map(drop)
+    }
+
+    pub async fn rename_group(&self, channel_id: &str, name: &str) -> Result<()> {
+        if !crate::media::valid_id(channel_id) {
+            bail!("invalid id");
+        }
+        let body = json!({ "name": name });
+        self.call::<Value>(Method::PATCH, &format!("/channels/{channel_id}"), Some(&body))
+            .await
+            .map(drop)
+    }
+
+    /// Leaves a private group.
+    pub async fn leave_group(&self, channel_id: &str) -> Result<()> {
+        if !crate::media::valid_id(channel_id) {
+            bail!("invalid id");
+        }
+        self.call::<Value>(
+            Method::DELETE,
+            &format!("/channels/{channel_id}?silent=false"),
+            None,
+        )
+        .await
+        .map(drop)
+    }
+
     /// Marks a channel read up to `message_id`, as the official client does
     /// when a channel is looked at, so the other devices agree.
     pub async fn ack(&self, channel_id: &str, message_id: &str) -> Result<()> {
@@ -756,6 +881,53 @@ impl Rest {
         )
         .await
         .map(|_| ())
+    }
+}
+
+fn relationship_path(user_id: &str) -> Result<String> {
+    if !crate::media::valid_id(user_id) {
+        bail!("invalid id");
+    }
+    Ok(format!("/users/@me/relationships/{user_id}"))
+}
+
+fn note_path(user_id: &str) -> Result<String> {
+    if !crate::media::valid_id(user_id) {
+        bail!("invalid id");
+    }
+    Ok(format!("/users/@me/notes/{user_id}"))
+}
+
+fn invite_path(code: &str) -> Result<String> {
+    if !crate::links::valid_invite(code) {
+        bail!("invalid invite");
+    }
+    Ok(format!("/invites/{code}"))
+}
+
+/// What to tell the user when joining a server or a change to a group fails.
+pub fn join_error(e: &anyhow::Error) -> String {
+    use crate::i18n::t;
+    let code = e.downcast_ref::<ApiError>().and_then(|a| a.code);
+    if e.is::<NotFound>() || code == Some(10006) {
+        return t(
+            "This invite does not exist or has expired.",
+            "Questo invito non esiste o è scaduto.",
+        )
+        .into();
+    }
+    match code {
+        Some(30001) => t(
+            "You are in too many servers to join another.",
+            "Sei già nel numero massimo di server.",
+        )
+        .into(),
+        Some(40007) => t(
+            "You are banned from this server.",
+            "Sei bannato da questo server.",
+        )
+        .into(),
+        _ => friend_error(e),
     }
 }
 

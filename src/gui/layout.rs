@@ -36,15 +36,25 @@ impl Gui {
             .current
             .as_ref()
             .and_then(|channel| self.store.channel_guild.get(channel));
-        let open = self.settings.member_list && guild.is_some();
+        let group = self.store.current.as_deref().and_then(|c| self.store.group(c));
+        let open = self.settings.member_list && (guild.is_some() || group.is_some());
         // Built only while there is something to see.
         let shrinking = self
             .members_closed
             .is_some_and(|at| at.elapsed() < 2 * flight::LENGTH);
-        let content = guild
-            .filter(|_| open || shrinking)
-            .map_or_else(|| Space::new().into(), |guild| self.members(guild));
-        reveal::reveal(content, open, reveal::Grows::Sideways, guild.is_some().into())
+        let content: Element<'_, Message> = match (guild, group) {
+            _ if !open && !shrinking => Space::new().into(),
+            (Some(guild), _) => self.members(guild),
+            (None, Some(group)) => row![
+                vline(pal::border()),
+                social::group_people(group, &self.store, &self.small_images)
+            ]
+            .into(),
+            (None, None) => Space::new().into(),
+        };
+        // Coming to a place that has the list, or going: at once.
+        let place = u64::from(guild.is_some()) + 2 * u64::from(group.is_some());
+        reveal::reveal(content, open, reveal::Grows::Sideways, place)
     }
 
     fn members<'a>(&'a self, guild: &'a str) -> Element<'a, Message> {
@@ -205,6 +215,13 @@ impl Gui {
                 }
             }
         }
+        col = col.push(voice::control_button(
+            &icons::PLUS,
+            Control::On,
+            t("Join a server", "Entra in un server").into(),
+            Some(Message::Social(social::SocialMsg::Join(None))),
+            32.0,
+        ));
         if !self.store.guilds.is_empty() {
             col = col.push(voice::control_button(
                 &icons::FOLDER,
@@ -230,7 +247,21 @@ impl Gui {
             Some(g) => g.name().to_string(),
             None => t("Direct messages", "Messaggi diretti").to_string(),
         };
-        let header = container(text(title).font(BOLD).shaping(Shaping::Advanced))
+        let mut header = row![text(title)
+            .font(BOLD)
+            .width(Length::Fill)
+            .shaping(Shaping::Advanced)]
+        .align_y(Vertical::Center);
+        if self.guild.is_none() {
+            header = header.push(voice::control_button(
+                &icons::PLUS,
+                Control::On,
+                t("New group", "Nuovo gruppo").into(),
+                Some(Message::Social(social::SocialMsg::NewGroup(None))),
+                26.0,
+            ));
+        }
+        let header = container(header)
             .padding([0, 12])
             .height(40)
             .width(Length::Fill)
@@ -352,6 +383,22 @@ impl Gui {
                         })
                         .style(list_item(selected || in_voice))
                         .on_press_maybe(press);
+                    // A private conversation: the menu of the group or of the
+                    // person.
+                    let item: Element<'_, Message> = match dm {
+                        Some(c) if c.kind == kind::GROUP_DM => {
+                            let id = c.id.clone();
+                            context::RightClick::new(item, move |at| {
+                                Message::Social(social::SocialMsg::Menu(id.clone(), at))
+                            })
+                            .into()
+                        }
+                        Some(c) => match crate::store::groups::people(c).next() {
+                            Some(user) => chat::person_menu(item, user, None),
+                            None => item.into(),
+                        },
+                        None => item.into(),
+                    };
                     list = list.push(item);
                     // Who is in the voice channel, with who is speaking in green.
                     if is_voice {

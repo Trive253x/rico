@@ -199,6 +199,7 @@ impl Gui {
                 kind: 1,
                 user: None,
                 nickname: None,
+                user_ignored: None,
             }),
             Op::Remove(id) => self.store.remove_relationship(id),
         }

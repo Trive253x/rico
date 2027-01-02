@@ -84,6 +84,7 @@ in the top bar or on the login screen, or `--lang it`).
 | Formatting of messages and cards: bold, italic, underline, strikethrough, headings, lists, quotes, small text, code (with a Copy button), links with a name; links in the text open after asking | ✅ from 0.24.0, tested in the demo |
 | What Discord writes in a channel (joins, pins, boosts…) on one line; up arrow to edit the last message | ✅ from 0.24.0, tested in the demo |
 | Polls (voting, results), forwarded messages, voice messages (played in Rico), stickers | ✅ from 0.24.0, tested in the demo |
+| Blocking, ignoring, nicknames, notes; private groups; joining a server with an invite | ✅ from 0.24.0, tested in the demo |
 | Animated avatars | ⏳ |
 | Demo mode without an account (`--demo`) | ✅ |
 | Windows installer and checks run locally before every release (`scripts/ci-local.ps1`) | ✅ |
@@ -188,8 +189,7 @@ which would need closing and restarting it.
 The full list, in order and with the reasons, is in
 [docs/todo.md](docs/todo.md). In short:
 
-- **Features**: animated avatars; blocking people, nicknames for
-  friends, invites;
+- **Features**: animated avatars;
   creating threads, forums, pinning messages; sending stickers, polls and voice messages; bot commands; the webcam on
   Linux;
   server management; the terminal interface at the level of the

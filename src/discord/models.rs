@@ -84,6 +84,9 @@ pub struct Channel {
     /// Group conversation picture (image hash).
     #[serde(default)]
     pub icon: Option<String>,
+    /// Who manages a group conversation.
+    #[serde(default)]
+    pub owner_id: Option<String>,
     /// Permission overwrites (server channels). An unreadable item is
     /// skipped, it does not throw away the channel.
     #[serde(default, deserialize_with = "de_overwrites")]
@@ -1324,9 +1327,58 @@ pub struct Relationship {
     pub kind: u8,
     #[serde(default)]
     pub user: Option<User>,
-    /// The nickname we gave them (only we see it).
+    /// The nickname we gave them (only we see it). Missing: not said;
+    /// `null`: none.
+    #[serde(default, deserialize_with = "said")]
+    pub nickname: Option<Option<String>>,
+    /// We ignore them: their messages are hidden, without them knowing.
     #[serde(default)]
-    pub nickname: Option<String>,
+    pub user_ignored: Option<bool>,
+}
+
+/// Tells a `null` (`Some(None)`) from a missing field.
+fn said<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+/// An invite to a server, as Discord describes it before one joins.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Invite {
+    pub code: String,
+    /// Missing in the invites to a group or from a friend.
+    #[serde(default)]
+    pub guild: Option<InviteGuild>,
+    #[serde(default)]
+    pub channel: Option<InviteChannel>,
+    #[serde(default)]
+    pub approximate_member_count: Option<u64>,
+    #[serde(default)]
+    pub approximate_presence_count: Option<u64>,
+    /// In the answer to joining: the server's rules are still to accept.
+    #[serde(default)]
+    pub show_verification_form: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InviteGuild {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InviteChannel {
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// Someone came into a private group, or went out of it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RecipientEvent {
+    pub channel_id: String,
+    pub user: User,
 }
 
 /// Only the ID of a user (presences carry a partial user).

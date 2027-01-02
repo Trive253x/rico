@@ -145,6 +145,68 @@ fn no_reply_where_we_cannot_write() {
 }
 
 #[test]
+fn people_and_groups_in_the_demo() {
+    use social::{Op, SocialMsg as S, Window};
+    let mut gui = demo();
+    let send = |gui: &mut Gui, m: S| {
+        let _ = gui.update(Message::Social(m));
+        let _ = gui.view();
+    };
+    // Nickname and note: only ours, and only once the note has arrived.
+    let _ = gui.update(Message::OpenProfile {
+        user_id: "901".into(),
+        guild_id: None,
+    });
+    send(&mut gui, S::NicknameInput("Giu\n".repeat(30)));
+    send(&mut gui, S::Run(Op::Nickname("901".into(), "Giu".into())));
+    assert_eq!(gui.store.nickname("901"), Some("Giu"));
+    // Not a friend: no nickname.
+    send(&mut gui, S::Run(Op::Nickname("906".into(), "x".into())));
+    assert_eq!(gui.store.nickname("906"), None);
+
+    // Blocking asks first; then the messages are hidden.
+    gui.social_open(Window::Block {
+        user_id: "902".into(),
+        name: "Marco".into(),
+    });
+    let _ = gui.view();
+    send(&mut gui, S::Close);
+    assert!(!gui.store.is_hidden("902"));
+    send(&mut gui, S::Run(Op::Block("902".into())));
+    assert!(gui.store.is_hidden("902") && !gui.store.is_friend("902"));
+    // Never ourselves.
+    send(&mut gui, S::Run(Op::Block("900".into())));
+    assert!(!gui.store.is_hidden("900"));
+
+    // A group: two friends at least, only friends.
+    send(&mut gui, S::NewGroup(Some("906".into())));
+    for id in ["901", "903", "903", "903"] {
+        send(&mut gui, S::Choose(id.into()));
+    }
+    assert!(matches!(&gui.social.window,
+        Some(Window::Friends { chosen, .. }) if chosen == &["901", "903"]));
+    send(&mut gui, S::Run(Op::Create(vec!["901".into()])));
+    assert!(gui.social.window.is_some(), "one person is not a group");
+    send(&mut gui, S::Run(Op::Create(vec!["901".into(), "903".into()])));
+    assert!(gui.social.window.is_none());
+
+    // An invite in a message opens the window, not the browser.
+    let _ = gui.update(Message::OpenLink("https://discord.gg/rust-it".into()));
+    assert!(gui.link_prompt.is_none());
+    let _ = gui.view();
+    assert!(matches!(&gui.social.window, Some(Window::Join { invite: Some(i), .. }) if i.code == "rust-it"));
+    // Another text: what was found no longer counts.
+    send(&mut gui, S::InviteInput("nothing valid".into()));
+    assert!(matches!(
+        &gui.social.window,
+        Some(Window::Join { invite: None, .. })
+    ));
+    let servers = gui.store.guilds.len();
+    send(&mut gui, S::Run(Op::Join("rust-it".into())));
+    assert_eq!(gui.store.guilds.len(), servers);
+}
+
+#[test]
 fn voting_in_the_demo() {
     use specials::SpecialMsg as S;
     let mut gui = demo();

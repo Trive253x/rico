@@ -42,6 +42,7 @@ mod role;
 mod search;
 mod selectable;
 mod settings;
+mod social;
 mod specials;
 mod stream;
 mod style;
@@ -683,6 +684,8 @@ pub enum Message {
     CopyCode(String),
     /// Polls and voice messages.
     Special(specials::SpecialMsg),
+    /// Blocking, nicknames, notes, groups and invites.
+    Social(social::SocialMsg),
     /// The push-to-talk key held (`true`) or let go, anywhere.
     PushToTalk(bool),
     /// A key pressed or let go in the window: for push-to-talk, or as the
@@ -952,6 +955,7 @@ pub struct Gui {
     revealed: std::collections::HashSet<String>,
     /// Votes being chosen, and the voice message being heard.
     specials: specials::Specials,
+    social: social::Social,
     /// The link waiting for "Open" or "Cancel".
     link_prompt: Option<crate::links::Link>,
     /// In-app updates: what the updater is doing.
@@ -1056,6 +1060,7 @@ impl Gui {
             noise_notice: false,
             revealed: std::collections::HashSet::new(),
             specials: specials::Specials::default(),
+            social: social::Social::default(),
             link_prompt: None,
             update: updates::UpdateUi::default(),
             sent_presence: None,
@@ -1262,6 +1267,7 @@ impl Gui {
             || self.verification.is_some()
             || self.noise_notice
             || self.link_prompt.is_some()
+            || self.social.window.is_some()
             || self.status_menu.is_some()
             || self.folder_editor.is_some()
             || self.golive_picker.is_some()
@@ -1385,6 +1391,7 @@ impl Gui {
             | Message::PasswordAnswer(..)
             | Message::Logout) => return self.handle_login(m),
             Message::Special(m) => return self.handle_special(m),
+            Message::Social(m) => return self.social_update(m),
             m @ (Message::History { .. }
             | Message::ComposerChanged(..)
             | Message::ComposerAction(..)
@@ -1615,6 +1622,11 @@ impl Gui {
                 self.revealed.insert(key);
                 // A revealed picture is downloaded only now.
                 return self.request_previews();
+            }
+            // An invite is looked at here, without the browser.
+            Message::OpenLink(raw) if crate::links::invite_code(&raw).is_some() => {
+                let code = crate::links::invite_code(&raw);
+                return self.social_update(social::SocialMsg::Join(code));
             }
             Message::OpenLink(raw) => match crate::links::checked(&raw) {
                 Some(link) => self.link_prompt = Some(link),
@@ -1882,6 +1894,7 @@ impl Gui {
                 self.search.forget(&d.id);
                 self.store.delete_message(&d);
             }
+            GatewayEvent::Recipient(r, add) => self.store.group_person(&r.channel_id, r.user, add),
             GatewayEvent::RelationshipUpsert(r) => {
                 self.store.upsert_relationship(*r);
                 if self.friends.open {
@@ -2113,6 +2126,7 @@ impl Gui {
                 profile::Extras {
                     audio: &self.settings.audio,
                     can_mention,
+                    personal: social::personal_view(&self.social, &self.store, &p.user_id),
                 },
             ));
         }
@@ -2176,6 +2190,12 @@ impl Gui {
         }
         if let Some(v) = self.verification.as_ref().filter(|_| self.screen == Screen::Main) {
             layers = layers.push(voice::verification_view(v));
+        }
+        if self.screen == Screen::Main {
+            layers = match social::view(&self.social, &self.store, &self.small_images) {
+                Some(window) => layers.push(window),
+                None => layers,
+            };
         }
         if let Some(link) = self.link_prompt.as_ref().filter(|_| self.screen == Screen::Main) {
             layers = layers.push(chat::link_prompt_view(link));
