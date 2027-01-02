@@ -325,6 +325,15 @@ pub fn messages() -> Vec<(String, Vec<Message>)> {
          or at https://example.com/help\n-# Questions? Ask Giulia",
     ));
 
+    for (id, ago, kind, who) in [
+        (61006, 5, 7, &giulia),
+        (61007, 4, crate::discord::models::PINNED, &marco),
+    ] {
+        let mut m = msg(id, UNREAD_CHANNEL, who, ago, "");
+        m.kind = kind;
+        help.push(m);
+    }
+
     let dm = vec![
         msg(70001, "5001", &giulia, 60, "Hi! Did you push the login branch?"),
         msg(70010, "5001", &me, 58, "Yes, the QR code is in too"),

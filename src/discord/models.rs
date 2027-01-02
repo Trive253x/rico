@@ -557,6 +557,8 @@ pub struct MessageReference {
     pub channel_id: Option<String>,
 }
 
+/// Messages were pinned in the channel.
+pub const PINNED: u8 = 6;
 /// A call was started in a private conversation.
 pub const CALL: u8 = 3;
 /// A thread was created: its name, in the parent channel.

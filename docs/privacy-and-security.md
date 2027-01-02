@@ -53,7 +53,7 @@ the terminal.
 
 - Only files dragged onto the window by you, sent only when you press Send;
   nothing is uploaded in the demo.
-- Only regular files (not folders or devices), at most 10 files and 10 MB per
+- Only regular files (not folders or devices), at most 10 files and 20 MB per
   message, checked before reading them; a file that grows while being read
   is refused. They stay in memory until sent or removed, and are dropped when
   another channel is opened.

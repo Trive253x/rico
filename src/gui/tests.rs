@@ -2204,7 +2204,7 @@ fn message_box_keys() {
         text: None,
         status: Status::Focused { is_hovered: false },
     };
-    let keys = compose::key_binding(false);
+    let keys = compose::key_binding(false, None);
     assert!(matches!(
         keys(press(key::Named::Enter, Modifiers::empty())),
         Some(Binding::Custom(Message::Send))
@@ -2218,8 +2218,18 @@ fn message_box_keys() {
         keys(press(key::Named::ArrowUp, Modifiers::empty())),
         Some(Binding::Move(_))
     ));
+    // In an empty box, with a message of ours to edit.
+    let keys_mine = compose::key_binding(false, Some("1".into()));
+    assert!(matches!(
+        keys_mine(press(key::Named::ArrowUp, Modifiers::empty())),
+        Some(Binding::Custom(Message::StartEdit(id))) if id == "1"
+    ));
+    assert!(matches!(
+        keys_mine(press(key::Named::ArrowUp, Modifiers::SHIFT)),
+        Some(Binding::Select(_))
+    ));
     // With the `@` list open the arrows and Tab belong to the list.
-    let keys = compose::key_binding(true);
+    let keys = compose::key_binding(true, Some("1".into()));
     assert!(keys(press(key::Named::ArrowUp, Modifiers::empty())).is_none());
     assert!(keys(press(key::Named::Tab, Modifiers::empty())).is_none());
     assert!(matches!(

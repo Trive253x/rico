@@ -671,6 +671,18 @@ impl Store {
             && self.is_active(channel_id)
     }
 
+    /// Our last message in the channel, among those shown, if we can edit it.
+    pub fn last_editable(&self, channel_id: &str) -> Option<String> {
+        let me = self.me_id()?;
+        let last = self
+            .messages
+            .get(channel_id)?
+            .iter()
+            .rev()
+            .find(|m| m.author.id == me && matches!(m.kind, 0 | 19))?;
+        self.can_edit(channel_id, &last.id).then(|| last.id.clone())
+    }
+
     /// A message of ours we can delete. Messages of others need
     /// `MANAGE_MESSAGES` and are not offered.
     pub fn can_delete(&self, channel_id: &str, message_id: &str) -> bool {

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, Datelike, Local, NaiveDate};
 
-use crate::discord::models::{kind, GuildEmoji, Role, User};
+use crate::discord::models::{kind, GuildEmoji, Role, User, PINNED};
 use crate::i18n::t;
 use crate::markdown::{blocks, BlockKind, Style, TextLink};
 
@@ -149,6 +149,67 @@ pub fn call_note(m: &crate::discord::models::Message, me: Option<&str>) -> (Stri
         ),
         false,
     )
+}
+
+/// What a message written by Discord says ("Ada joined the server."); `None`
+/// for people's messages, calls and threads (shown in their own way), and
+/// for the kinds Rico does not know.
+pub fn system_note(m: &crate::discord::models::Message) -> Option<String> {
+    let name = m.author.display_name();
+    let other = || m.mentions.first().map_or("?", User::display_name);
+    let content = m.content.trim();
+    let level = |n: u8| {
+        tf!(
+            "{name} boosted the server, which reached level {n}!",
+            "{name} ha potenziato il server, che ha raggiunto il livello {n}!"
+        )
+    };
+    Some(match m.kind {
+        1 => tf!(
+            "{name} added {} to the group.",
+            "{name} ha aggiunto {} al gruppo.",
+            other()
+        ),
+        // Who leaves is removed by themselves.
+        2 if m.mentions.first().is_none_or(|u| u.id == m.author.id) => {
+            tf!("{name} left the group.", "{name} ha lasciato il gruppo.")
+        }
+        2 => tf!(
+            "{name} removed {} from the group.",
+            "{name} ha rimosso {} dal gruppo.",
+            other()
+        ),
+        4 => tf!(
+            "{name} changed the name to {content}.",
+            "{name} ha cambiato il nome in {content}."
+        ),
+        5 => tf!(
+            "{name} changed the picture of the group.",
+            "{name} ha cambiato l'immagine del gruppo."
+        ),
+        PINNED => tf!("{name} pinned a message.", "{name} ha fissato un messaggio."),
+        7 => tf!("{name} joined the server.", "Nuovo arrivo nel server: {name}."),
+        8 => tf!("{name} boosted the server!", "{name} ha potenziato il server!"),
+        n @ 9..=11 => level(n - 8),
+        12 => tf!(
+            "{name} follows {content} here: its announcements will show in this channel.",
+            "{name} segue {content} da qui: i suoi annunci compariranno in questo canale."
+        ),
+        27 => tf!(
+            "{name} started the stage: {content}",
+            "{name} ha avviato lo stage: {content}"
+        ),
+        28 => tf!(
+            "{name} ended the stage: {content}",
+            "{name} ha chiuso lo stage: {content}"
+        ),
+        29 => tf!("{name} is now a speaker.", "{name} ora può parlare nello stage."),
+        31 => tf!(
+            "{name} changed the topic of the stage: {content}",
+            "{name} ha cambiato l'argomento dello stage: {content}"
+        ),
+        _ => return None,
+    })
 }
 
 fn all_digits(s: &str) -> bool {
@@ -488,6 +549,34 @@ mod tests {
         assert_eq!(initials("Rust Italia"), "RI");
         assert_eq!(initials("Homelab & Networking"), "HN");
         assert_eq!(initials("  "), "?");
+    }
+
+    #[test]
+    fn what_discord_writes() {
+        let note = |kind: u8, content: &str, mentions: &[&str]| {
+            let mentions: Vec<_> = mentions
+                .iter()
+                .map(|n| serde_json::json!({"id": n, "username": n}))
+                .collect();
+            system_note(
+                &serde_json::from_value(serde_json::json!({
+                    "id": "1", "channel_id": "2", "type": kind, "content": content,
+                    "author": {"id": "ada", "username": "ada"}, "mentions": mentions
+                }))
+                .unwrap(),
+            )
+        };
+        assert_eq!(note(1, "", &["bob"]).unwrap(), "ada added bob to the group.");
+        assert_eq!(note(1, "", &[]).unwrap(), "ada added ? to the group.");
+        assert_eq!(note(2, "", &["bob"]).unwrap(), "ada removed bob from the group.");
+        assert_eq!(note(2, "", &["ada"]).unwrap(), "ada left the group.");
+        assert_eq!(note(4, "ops", &[]).unwrap(), "ada changed the name to ops.");
+        assert_eq!(note(7, "", &[]).unwrap(), "ada joined the server.");
+        assert!(note(11, "", &[]).unwrap().ends_with("level 3!"));
+        // People's messages, calls, threads, and kinds not known.
+        for kind in [0, 3, 18, 19, 20, 21, 200] {
+            assert_eq!(note(kind, "x", &[]), None);
+        }
     }
 
     #[test]

@@ -29,6 +29,12 @@ brackets are pull requests.
   opening the browser, as for the previews. A link with a name shows its
   address under the mouse; one whose name passes for another site's address
   is left written in full.
+- What Discord writes in a channel (someone joined, pinned a message,
+  boosted the server, left the group…) is said on one line instead of
+  "(system message)".
+- The up arrow in an empty message box edits your last message.
+- Files up to 20 MB per message, Discord's limit since August 2026 (it was
+  10 MB).
 - **The screen stays on while you watch a stream** (Windows): nobody touches
   mouse and keyboard then, and Windows turned it off or went to sleep.
 - **New icon**: a penguin with a bandana and a stick of dynamite.
