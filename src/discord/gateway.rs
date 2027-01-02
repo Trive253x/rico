@@ -26,7 +26,7 @@ use super::models::{
     GuildMembersChunk, GuildNotifySettings, GuildRoleDelete, GuildRoleUpdate, Message, MessageAck,
     MessageDelete, MessageDeleteBulk, MessageUpdate, PresenceUpdate, ReactionEvent, Ready, Relationship,
     StreamCreate, StreamDelete, StreamServerUpdate, ThreadList, ThreadMember, ThreadMembersUpdate,
-    TypingStart, VoiceServerUpdate, VoiceState,
+    TypingStart, VoiceServerUpdate, VoiceState, VoteEvent,
 };
 use super::{send_json, tick_opt, zlib::ZlibStream};
 
@@ -70,6 +70,8 @@ pub enum GatewayEvent {
     MessageDelete(MessageDelete),
     TypingStart(TypingStart),
     ReactionAdd(ReactionEvent),
+    /// A vote in a poll: `true` if given, `false` if taken away.
+    Vote(VoteEvent, bool),
     ReactionRemove(ReactionEvent),
     VoiceState(VoiceState),
     VoiceServer(VoiceServerUpdate),
@@ -755,6 +757,10 @@ fn dispatch<E: From<GatewayEvent>>(
         },
         "MESSAGE_REACTION_REMOVE" => match parse_event(name, d) {
             Some(r) => GatewayEvent::ReactionRemove(r),
+            None => return Ok(()),
+        },
+        "MESSAGE_POLL_VOTE_ADD" | "MESSAGE_POLL_VOTE_REMOVE" => match parse_event(name, d) {
+            Some(v) => GatewayEvent::Vote(v, name == "MESSAGE_POLL_VOTE_ADD"),
             None => return Ok(()),
         },
         _ => return Ok(()),

@@ -547,3 +547,23 @@ restart) and the member list shows the change at once.
 Servers not yet in the settings (just joined) are shown on top, as Discord
 does; ids of servers we are no longer in are kept (they may be only
 unavailable) but not shown.
+
+## Polls, forwarded and voice messages, stickers
+
+From Discord's documentation, and for voting from the requests of its web
+client described in public issues of client libraries; **not tried yet on
+Discord** (2027-01-02), only in the demo.
+
+- `poll` in a message: `question`, `answers` (`answer_id`, `poll_media`),
+  `expiry`, `allow_multiselect`, `results.answer_counts` (`id`, `count`,
+  `me_voted`; an answer without votes can be missing). Voting: `PUT
+  /channels/{id}/polls/{message}/answers/@me` with `{"answer_ids": ["1"]}`;
+  an empty list takes the vote away. `MESSAGE_POLL_VOTE_ADD` and `_REMOVE`
+  carry one answer each. When it closes, a message of type 46 says who won
+  in the fields of an embed.
+- Forwarded: `message_snapshots[0].message`, without author nor id;
+  `message_reference.channel_id` is where it comes from.
+- Voice message: an attachment with `duration_secs` and `waveform` (base64,
+  one byte a level, at most 256), an Ogg file with Opus.
+- `sticker_items`: `format_type` 1 PNG, 2 animated PNG (Rico shows the first
+  picture), 3 Lottie (no picture to download), 4 GIF.

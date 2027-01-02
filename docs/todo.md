@@ -55,7 +55,7 @@ replied message and the email login were tried by the owner on Discord
 | 3.4 | Animated avatars; formatting and cards in the terminal interface (the marks are removed there, spoilers are `▒`, cards not shown). Link previews, bot cards and spoilers (0.20.0), formatting and links in the text (0.24.0) are done. | S–M |
 | 3.6 | Joining a server with an invite; blocking people and nicknames for friends (the friends list and requests are done in 0.18.0). | S |
 | 3.8 | Forums. Threads, what is missing: creating, renaming, archiving and closing one, the archived private ones, the notification settings of a single thread, the panel in the terminal interface. Search by person, mention and date. Pinning and unpinning a message (needs `PIN_MESSAGES`); scrolling down from an old message towards the newer ones (today: a button back to the latest). Threads, the list of pinned messages and the search are done (0.22.0). | L |
-| 3.9 | Stickers and bot commands (`/command`). | M |
+| 3.9 | Bot commands (`/command`). Sending stickers, polls and voice messages, forwarding (all shown since 0.24.0, polls can be voted); Lottie stickers (vectors) show only their name. To try on Discord: a vote, a real voice message. | M |
 | 3.10 | The webcam on Linux (seeing the others' works everywhere; sending yours is done on Windows in 0.21.0). | M |
 | 3.11 | Server management: roles, channels, invites, server settings (today only moderation of members). | L |
 | 3.12 | Terminal interface (TUI) at the level of the GUI: member list, settings, folders, streams. | L |

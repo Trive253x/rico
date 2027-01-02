@@ -476,9 +476,42 @@ pub struct Attachment {
     /// Bit 3 (`IS_SPOILER`): shown only after a click.
     #[serde(default, deserialize_with = "lenient_u64")]
     pub flags: u64,
+    /// Only in voice messages: how long they are and, in base64, how loud.
+    #[serde(default, deserialize_with = "lenient_f32")]
+    pub duration_secs: f32,
+    #[serde(default)]
+    pub waveform: Option<String>,
 }
 
 impl Attachment {
+    /// The sound of a voice message.
+    pub fn is_voice(&self) -> bool {
+        self.waveform.is_some() && self.duration_secs > 0.0
+    }
+
+    /// How loud a voice message is from start to end, in `n` levels from 0
+    /// to 1.
+    pub fn bars(&self, n: usize) -> Vec<f32> {
+        use base64::Engine;
+        // Discord sends at most 256 levels.
+        let levels = self
+            .waveform
+            .as_deref()
+            .filter(|w| w.len() <= 1024)
+            .and_then(|w| base64::engine::general_purpose::STANDARD.decode(w).ok())
+            .unwrap_or_default();
+        (0..n)
+            .map(|i| {
+                let from = i * levels.len() / n;
+                let to = ((i + 1) * levels.len() / n)
+                    .clamp(from, levels.len())
+                    .max(from + 1);
+                let loudest = levels.get(from..to).and_then(|l| l.iter().max());
+                f32::from(loudest.copied().unwrap_or(0)) / 255.0
+            })
+            .collect()
+    }
+
     /// Marked as a spoiler (Discord: the flag, or a name starting with
     /// `SPOILER_`).
     pub fn is_spoiler(&self) -> bool {
@@ -551,6 +584,140 @@ pub struct MessagePreview {
     pub content: String,
 }
 
+/// Most answers of a poll kept (Discord allows 10).
+const MAX_ANSWERS: usize = 20;
+/// Most stickers of a message kept (Discord allows 3).
+const MAX_STICKERS: usize = 5;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PollMedia {
+    #[serde(default, deserialize_with = "null_default")]
+    pub text: String,
+    #[serde(default)]
+    pub emoji: Option<Emoji>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PollAnswer {
+    pub answer_id: u32,
+    #[serde(default)]
+    pub poll_media: PollMedia,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PollCount {
+    pub id: u32,
+    #[serde(default)]
+    pub count: u32,
+    #[serde(default)]
+    pub me_voted: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PollResults {
+    #[serde(default)]
+    pub is_finalized: bool,
+    /// Answers nobody voted may be missing.
+    #[serde(default, deserialize_with = "de_counts")]
+    pub answer_counts: Vec<PollCount>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Poll {
+    #[serde(default)]
+    pub question: PollMedia,
+    /// At most [`MAX_ANSWERS`].
+    #[serde(default, deserialize_with = "de_answers")]
+    pub answers: Vec<PollAnswer>,
+    #[serde(default)]
+    pub expiry: Option<String>,
+    #[serde(default)]
+    pub allow_multiselect: bool,
+    /// Missing when Discord does not say: no votes known.
+    #[serde(default)]
+    pub results: Option<PollResults>,
+}
+
+fn null_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(
+    d: D,
+) -> Result<T, D::Error> {
+    Ok(Option::deserialize(d)?.unwrap_or_default())
+}
+
+fn de_answers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<PollAnswer>, D::Error> {
+    Ok(bounded_list(serde_json::Value::deserialize(d)?, MAX_ANSWERS))
+}
+
+fn de_counts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<PollCount>, D::Error> {
+    Ok(bounded_list(serde_json::Value::deserialize(d)?, MAX_ANSWERS))
+}
+
+fn de_stickers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Sticker>, D::Error> {
+    Ok(bounded_list(serde_json::Value::deserialize(d)?, MAX_STICKERS))
+}
+
+/// A poll that cannot be read does not lose the message.
+fn poll_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Box<Poll>>, D::Error> {
+    let raw = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(raw).ok())
+}
+
+impl Poll {
+    /// How many voted an answer, and whether we did.
+    pub fn votes(&self, answer: u32) -> (u32, bool) {
+        self.results
+            .iter()
+            .flat_map(|r| &r.answer_counts)
+            .find(|c| c.id == answer)
+            .map_or((0, false), |c| (c.count, c.me_voted))
+    }
+
+    fn ends(&self) -> Option<chrono::DateTime<chrono::Local>> {
+        self.expiry.as_deref().and_then(crate::text::parse_ts)
+    }
+
+    pub fn is_over(&self, now: chrono::DateTime<chrono::Local>) -> bool {
+        self.results.as_ref().is_some_and(|r| r.is_finalized) || self.ends().is_some_and(|end| end <= now)
+    }
+
+    /// "5 hours left"; `None` if it never ends.
+    pub fn time_left(&self, now: chrono::DateTime<chrono::Local>) -> Option<String> {
+        let minutes = (self.ends()? - now).num_minutes().max(0);
+        Some(match (minutes / 1440, minutes / 60) {
+            (0, 0) => tf!("{minutes} min left", "{minutes} min rimasti"),
+            (0, h) => tf!("{h} h left", "{h} h rimaste"),
+            (d, _) => tf!("{d} d left", "{d} gg rimasti"),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Sticker {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// 1 PNG, 2 animated PNG, 3 Lottie (vectors, not drawn), 4 GIF.
+    #[serde(default)]
+    pub format_type: u8,
+}
+
+/// A forwarded message as it was: Discord leaves out who wrote it and its
+/// id, so it gets one of its own here. Only one is sent for now.
+fn de_forwarded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Box<Message>>, D::Error> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut raw = serde_json::Value::deserialize(d)?;
+    let Some(message) = raw.pointer_mut("/0/message").and_then(|m| m.as_object_mut()) else {
+        return Ok(None);
+    };
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    message.insert("id".into(), format!("forwarded-{n}").into());
+    message.insert("channel_id".into(), "".into());
+    message.insert("author".into(), serde_json::json!({"id": ""}));
+    // One inside the other is not a thing.
+    message.remove("message_snapshots");
+    Ok(serde_json::from_value(message.clone().into()).ok())
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct MessageReference {
     #[serde(default)]
@@ -605,11 +772,25 @@ pub struct Message {
     /// Only in messages of type [`CALL`].
     #[serde(default)]
     pub call: Option<MessageCall>,
+    #[serde(default, deserialize_with = "poll_or_none")]
+    pub poll: Option<Box<Poll>>,
+    /// At most [`MAX_STICKERS`].
+    #[serde(default, deserialize_with = "de_stickers")]
+    pub sticker_items: Vec<Sticker>,
+    #[serde(rename = "message_snapshots", default, deserialize_with = "de_forwarded")]
+    pub forwarded: Option<Box<Self>>,
     /// Only from the gateway, in servers: the author as a member.
     #[serde(default)]
     pub member: Option<GuildMember>,
     #[serde(default)]
     pub guild_id: Option<String>,
+}
+
+impl Message {
+    /// The message and the one it forwards, if any: both can hold pictures.
+    pub fn with_forwarded(&self) -> impl Iterator<Item = &Self> {
+        std::iter::once(self).chain(self.forwarded.as_deref())
+    }
 }
 
 /// A page of the pinned messages of a channel, the latest pinned first.
@@ -776,6 +957,10 @@ fn lenient_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error
     Ok(serde_json::Value::deserialize(d)?.as_bool().unwrap_or(false))
 }
 
+fn lenient_f32<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?.as_f64().unwrap_or(0.0) as f32)
+}
+
 fn lenient_u64<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     Ok(serde_json::Value::deserialize(d)?.as_u64().unwrap_or(0))
 }
@@ -840,6 +1025,9 @@ pub struct MessageUpdate {
     /// The call ended, or someone else came in.
     #[serde(default)]
     pub call: Option<MessageCall>,
+    /// The poll closed.
+    #[serde(default, deserialize_with = "poll_or_none")]
+    pub poll: Option<Box<Poll>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -867,6 +1055,15 @@ pub struct ReactionEvent {
     pub message_id: String,
     #[serde(default)]
     pub emoji: Emoji,
+}
+
+/// A vote in a poll, given or taken away.
+#[derive(Debug, Clone, Deserialize)]
+pub struct VoteEvent {
+    pub user_id: String,
+    pub channel_id: String,
+    pub message_id: String,
+    pub answer_id: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1165,6 +1362,93 @@ pub struct GifResult {
     pub width: u32,
     #[serde(default)]
     pub height: u32,
+}
+
+#[cfg(test)]
+mod special_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn message(more: serde_json::Value) -> Message {
+        let mut m = json!({"id": "1", "channel_id": "2", "author": {"id": "3"}});
+        m.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        serde_json::from_value(m).unwrap()
+    }
+
+    #[test]
+    fn polls() {
+        let m = message(json!({"poll": {
+            "question": {"text": "When?"},
+            "answers": [
+                {"answer_id": 1, "poll_media": {"text": null, "emoji": {"name": "🦀"}}},
+                {"answer_id": 2, "poll_media": {"text": "b"}},
+                {"broken": true}
+            ],
+            "expiry": "2027-01-02T12:00:00+00:00", "allow_multiselect": true, "layout_type": 1,
+            "results": {"is_finalized": false, "answer_counts": [{"id": 2, "count": 3, "me_voted": true}]}
+        }}));
+        let p = m.poll.unwrap();
+        assert_eq!(p.answers.len(), 2);
+        assert_eq!((p.votes(1), p.votes(2)), ((0, false), (3, true)));
+        let at = |s| crate::text::parse_ts(s).unwrap();
+        assert!(!p.is_over(at("2027-01-02T11:59:00+00:00")));
+        assert!(p.is_over(at("2027-01-02T12:00:00+00:00")));
+        assert_eq!(p.time_left(at("2027-01-02T06:30:00+00:00")).unwrap(), "5 h left");
+        assert_eq!(p.time_left(at("2026-12-30T06:30:00+00:00")).unwrap(), "3 d left");
+        // Not readable: the message stays.
+        assert!(message(json!({"poll": 5, "content": "x"})).poll.is_none());
+        let many: Vec<_> = (0..500).map(|i| json!({"answer_id": i})).collect();
+        let m = message(json!({"poll": {"answers": many}}));
+        assert_eq!(m.poll.unwrap().answers.len(), MAX_ANSWERS);
+    }
+
+    #[test]
+    fn forwarded_messages() {
+        let m = message(json!({
+            "message_reference": {"type": 1, "channel_id": "9"},
+            "message_snapshots": [{"message": {
+                "content": "hello", "timestamp": "2027-01-01T10:00:00+00:00",
+                "message_snapshots": [{"message": {"content": "inside"}}],
+                "attachments": [{"filename": "a.png"}]
+            }}]
+        }));
+        let f = m.forwarded.as_ref().unwrap();
+        assert_eq!((f.content.as_str(), f.attachments.len()), ("hello", 1));
+        assert!(f.forwarded.is_none());
+        assert_eq!(m.with_forwarded().count(), 2);
+        // Two forwarded messages never share the spoilers revealed.
+        let other = message(json!({"message_snapshots": [{"message": {}}]}));
+        assert_ne!(other.forwarded.unwrap().id, f.id);
+        for odd in [json!([]), json!(null), json!([5]), json!([{"message": null}])] {
+            assert!(message(json!({"message_snapshots": odd})).forwarded.is_none());
+        }
+    }
+
+    #[test]
+    fn voice_messages_and_stickers() {
+        let m = message(json!({
+            "attachments": [{"duration_secs": 2.5, "waveform": "AP+A"}, {"waveform": "!!", "duration_secs": "x"}],
+            "sticker_items": [{"id": "5", "name": "Wave", "format_type": 1}, {"name": "no id"}]
+        }));
+        assert!(m.attachments[0].is_voice() && !m.attachments[1].is_voice());
+        assert_eq!(m.attachments[0].bars(3), [0.0, 1.0, 128.0 / 255.0]);
+        // More bars than levels, or levels that cannot be read.
+        assert_eq!(m.attachments[0].bars(6).len(), 6);
+        assert_eq!(m.attachments[1].bars(4), [0.0; 4]);
+        assert_eq!(m.sticker_items.len(), 1);
+        let url = |kind: u8, id: &str| {
+            crate::media::sticker_url(&Sticker {
+                id: id.into(),
+                name: String::new(),
+                format_type: kind,
+            })
+        };
+        assert!(url(1, "5").unwrap().contains("/5.png"));
+        assert!(url(4, "5").unwrap().ends_with("/5.gif"));
+        assert!(url(3, "5").is_none() && url(1, "../x").is_none());
+    }
 }
 
 #[cfg(test)]

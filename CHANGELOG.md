@@ -29,6 +29,12 @@ brackets are pull requests.
   opening the browser, as for the previews. A link with a name shows its
   address under the mouse; one whose name passes for another site's address
   is left written in full.
+- **Polls**: the answers, voting and taking the vote back, the results with
+  how many voted each, how long is left and who won.
+- **Voice messages** play in Rico, with their waveform; they are downloaded
+  only when you press play, from Discord.
+- **Forwarded messages** show what was forwarded, from where and when, and
+  **stickers** their picture. All of these were "(empty message)".
 - What Discord writes in a channel (someone joined, pinned a message,
   boosted the server, left the group…) is said on one line instead of
   "(system message)".

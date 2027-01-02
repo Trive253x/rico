@@ -42,6 +42,7 @@ mod role;
 mod search;
 mod selectable;
 mod settings;
+mod specials;
 mod stream;
 mod style;
 mod subscriptions;
@@ -680,6 +681,8 @@ pub enum Message {
     CopyUserId(String),
     /// Copies a message's code block.
     CopyCode(String),
+    /// Polls and voice messages.
+    Special(specials::SpecialMsg),
     /// The push-to-talk key held (`true`) or let go, anywhere.
     PushToTalk(bool),
     /// A key pressed or let go in the window: for push-to-talk, or as the
@@ -947,6 +950,8 @@ pub struct Gui {
     /// Spoilers revealed in this session (text, pictures, links), by key;
     /// at most [`MAX_REVEALED`].
     revealed: std::collections::HashSet<String>,
+    /// Votes being chosen, and the voice message being heard.
+    specials: specials::Specials,
     /// The link waiting for "Open" or "Cancel".
     link_prompt: Option<crate::links::Link>,
     /// In-app updates: what the updater is doing.
@@ -1050,6 +1055,7 @@ impl Gui {
             mod_popup: None,
             noise_notice: false,
             revealed: std::collections::HashSet::new(),
+            specials: specials::Specials::default(),
             link_prompt: None,
             update: updates::UpdateUi::default(),
             sent_presence: None,
@@ -1378,6 +1384,7 @@ impl Gui {
             | Message::CancelTwoFactor
             | Message::PasswordAnswer(..)
             | Message::Logout) => return self.handle_login(m),
+            Message::Special(m) => return self.handle_special(m),
             m @ (Message::History { .. }
             | Message::ComposerChanged(..)
             | Message::ComposerAction(..)
@@ -1889,6 +1896,7 @@ impl Gui {
             }
             GatewayEvent::Presence(p) => self.store.apply_presence(&p),
             GatewayEvent::TypingStart(t) => self.store.typing_start(t),
+            GatewayEvent::Vote(v, add) => self.store.vote(&v, add),
             GatewayEvent::ReactionAdd(r) => self.store.reaction_add(&r),
             GatewayEvent::ReactionRemove(r) => self.store.reaction_remove(&r),
             GatewayEvent::AuthFailed => self.logout(t(
@@ -2001,6 +2009,7 @@ impl Gui {
             self.confirm_delete = None;
             self.reacting = None;
             self.pending_files.clear();
+            self.specials.clear();
             // Tags chosen for another channel's people stay plain text.
             self.mention = None;
             self.chosen.clear();

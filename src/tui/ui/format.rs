@@ -102,7 +102,14 @@ pub fn message_lines(msgs: &[Message], width: usize, ctx: &Ctx) -> Vec<Line<'sta
         if !text.is_empty() {
             body.extend(wrap(&text, body_width).into_iter().map(|l| (l, text_style)));
         }
-        for a in &m.attachments {
+        if let Some(note) = crate::text::special_note(m, ctx) {
+            body.extend(
+                wrap(&note, body_width)
+                    .into_iter()
+                    .map(|l| (l, Style::new().fg(ACCENT))),
+            );
+        }
+        for a in m.attachments.iter().filter(|a| !a.is_voice()) {
             body.push((format!("📎 {}", a.filename), Style::new().fg(ACCENT)));
         }
         if !m.reactions.is_empty() {

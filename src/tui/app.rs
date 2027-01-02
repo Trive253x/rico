@@ -986,6 +986,7 @@ impl App {
             GatewayEvent::MessageUpdate(u) => self.store.update_message(*u),
             GatewayEvent::MessageDelete(d) => self.store.delete_message(&d),
             GatewayEvent::TypingStart(t) => self.store.typing_start(t),
+            GatewayEvent::Vote(v, add) => self.store.vote(&v, add),
             GatewayEvent::ReactionAdd(r) => self.store.reaction_add(&r),
             GatewayEvent::ReactionRemove(r) => self.store.reaction_remove(&r),
             GatewayEvent::AuthFailed => self.logout(Some(

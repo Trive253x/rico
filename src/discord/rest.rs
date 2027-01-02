@@ -742,6 +742,21 @@ impl Rest {
         .await
         .map(|_| ())
     }
+
+    /// Votes in a poll; no answers take our vote away.
+    pub async fn vote(&self, channel_id: &str, message_id: &str, answers: &[u32]) -> Result<()> {
+        if !crate::media::valid_id(channel_id) || !crate::media::valid_id(message_id) {
+            bail!("invalid id");
+        }
+        let answers: Vec<String> = answers.iter().map(u32::to_string).collect();
+        self.call::<serde::de::IgnoredAny>(
+            Method::PUT,
+            &format!("/channels/{channel_id}/polls/{message_id}/answers/@me"),
+            Some(&json!({ "answer_ids": answers })),
+        )
+        .await
+        .map(|_| ())
+    }
 }
 
 fn check_length(content: &str) -> Result<()> {

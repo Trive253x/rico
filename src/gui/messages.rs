@@ -96,6 +96,8 @@ impl Gui {
             t("New message", "Nuovo messaggio").to_string()
         } else if let Some(note) = crate::text::system_note(m) {
             note
+        } else if let Some(note) = crate::text::special_note(m, &self.store.text_ctx(Some(&m.channel_id))) {
+            notify::short(&note)
         } else if m.content.trim().is_empty() {
             if m.attachments.is_empty() {
                 t("Sent a message", "Ha inviato un messaggio").to_string()

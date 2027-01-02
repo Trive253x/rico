@@ -131,7 +131,12 @@ impl Row {
             when: crate::text::parse_ts(&m.timestamp)
                 .map(|d| format!("{} {}", crate::text::day_label(d.date_naive()), d.format(time)))
                 .unwrap_or_default(),
-            text: body(&m.content, &m.embeds, store, channel_id).unwrap_or_default(),
+            text: body(&m.content, &m.embeds, store, channel_id)
+                .or_else(|| {
+                    let ctx = store.text_ctx(Some(channel_id));
+                    crate::text::special_note(m, &ctx).map(|note| shorten(&note))
+                })
+                .unwrap_or_default(),
             files: files(&m.attachments),
         }
     }

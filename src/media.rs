@@ -151,6 +151,22 @@ fn file_client() -> &'static reqwest::Client {
 
 /// Downloads the bytes of an image (at most `max_bytes`) following the rules above.
 pub async fn fetch(url: &str, max_bytes: usize) -> Result<Vec<u8>> {
+    // MP4: the GIFs of Tenor and Giphy links, from Discord's proxy.
+    download(url, max_bytes, |kind| {
+        kind.starts_with("image/") || kind == "video/mp4"
+    })
+    .await
+}
+
+/// The sound of a voice message, with the same rules.
+pub async fn fetch_audio(url: &str, max_bytes: usize) -> Result<Vec<u8>> {
+    download(url, max_bytes, |kind| {
+        kind.starts_with("audio/") || kind == "application/ogg"
+    })
+    .await
+}
+
+async fn download(url: &str, max_bytes: usize, wanted: fn(&str) -> bool) -> Result<Vec<u8>> {
     check_url(url)?;
     let mut resp = client().get(url).send().await?;
     let status = resp.status();
@@ -159,7 +175,7 @@ pub async fn fetch(url: &str, max_bytes: usize) -> Result<Vec<u8>> {
     }
     if let Some(len) = resp.content_length() {
         if len as usize > max_bytes {
-            bail!("image too large ({len} bytes)");
+            bail!("file too large ({len} bytes)");
         }
     }
     let content_type = resp
@@ -168,14 +184,13 @@ pub async fn fetch(url: &str, max_bytes: usize) -> Result<Vec<u8>> {
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_string();
-    // MP4: the GIFs of Tenor and Giphy links, from Discord's proxy.
-    if !content_type.is_empty() && !content_type.starts_with("image/") && content_type != "video/mp4" {
-        bail!("the server did not return an image ({content_type})");
+    if !content_type.is_empty() && !wanted(&content_type) {
+        bail!("the server returned something else ({content_type})");
     }
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await.context("download interrupted")? {
         if body.len() + chunk.len() > max_bytes {
-            bail!("image too large");
+            bail!("file too large");
         }
         body.extend_from_slice(&chunk);
     }
@@ -451,6 +466,17 @@ fn link_image_name(url: &str) -> String {
 pub fn emoji_url(id: &str, animated: bool) -> String {
     let ext = if animated { "gif" } else { "png" };
     format!("https://cdn.discordapp.com/emojis/{id}.{ext}?size=48")
+}
+
+/// Picture of a sticker, from Discord's media proxy; `None` for the kind
+/// made of vectors (Lottie), which has no picture.
+pub fn sticker_url(s: &crate::discord::models::Sticker) -> Option<String> {
+    let ext = match s.format_type {
+        1 | 2 => "png?size=320",
+        4 => "gif",
+        _ => return None,
+    };
+    valid_id(&s.id).then(|| format!("https://media.discordapp.net/stickers/{}.{ext}", s.id))
 }
 
 /// Discord image hash: 32 hex digits, with `a_` in front if animated.

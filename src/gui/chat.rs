@@ -391,9 +391,12 @@ impl Gui {
                 m,
                 &ctx,
                 &self.settings,
-                &self.previews,
-                &self.small_images,
-                &self.revealed,
+                Shown {
+                    previews: &self.previews,
+                    small_images: &self.small_images,
+                    revealed: &self.revealed,
+                    specials: &self.specials,
+                },
                 toggle_reactions,
             );
             // The thread started from this message, or that it announces.
@@ -735,15 +738,29 @@ pub(super) fn note_line<'a>(
     .into()
 }
 
+/// What the messages are drawn with: the pictures there are, and what was
+/// done with each message.
+#[derive(Clone, Copy)]
+pub(super) struct Shown<'a> {
+    previews: &'a HashMap<String, Preview>,
+    small_images: &'a HashMap<String, Preview>,
+    revealed: &'a HashSet<String>,
+    specials: &'a specials::Specials,
+}
+
 pub(super) fn message_body<'a>(
     m: &DMessage,
     ctx: &Ctx,
     prefs: &Settings,
-    previews: &'a HashMap<String, Preview>,
-    small_images: &'a HashMap<String, Preview>,
-    revealed: &HashSet<String>,
-    toggle_reactions: bool,
+    shown: Shown<'a>,
+    interactive: bool,
 ) -> Element<'a, Message> {
+    let Shown {
+        previews,
+        small_images,
+        revealed,
+        specials,
+    } = shown;
     let mut col = Column::new().spacing(6);
     let text_spoilers = Spoilers::new(&m.id, "t", revealed);
     // Without images, embeds are not shown (their link stays in the text).
@@ -768,7 +785,12 @@ pub(super) fn message_body<'a>(
             &text_spoilers,
             14.0,
         ));
-    } else if m.attachments.is_empty() && m.embeds.is_empty() {
+    } else if m.attachments.is_empty()
+        && m.embeds.is_empty()
+        && m.sticker_items.is_empty()
+        && m.poll.is_none()
+        && m.forwarded.is_none()
+    {
         let note = if m.kind == 0 {
             t("(empty message)", "(messaggio vuoto)")
         } else if m.kind == THREAD_STARTER {
@@ -782,7 +804,24 @@ pub(super) fn message_body<'a>(
         col = col.push(text(note).size(13).color(pal::muted()));
     }
 
+    if let Some(f) = &m.forwarded {
+        let body = message_body(f, ctx, prefs, shown, false);
+        let from = m.message_reference.as_ref().and_then(|r| r.channel_id.as_ref());
+        let from = from.and_then(|id| ctx.channels.get(id)).map(String::as_str);
+        col = col.push(specials::forwarded_view(f, from, body));
+    }
+    if let Some(p) = &m.poll {
+        col = col.push(specials::poll_view(&m.id, p, specials, small_images, interactive));
+    }
+    for s in &m.sticker_items {
+        col = col.push(specials::sticker_view(s, previews, prefs.show_images));
+    }
+
     for a in &m.attachments {
+        if a.is_voice() {
+            col = col.push(specials::voice_view(a, specials));
+            continue;
+        }
         let spoiler = Spoilers::new(&m.id, &format!("a{}", a.id), revealed);
         if a.is_image() && prefs.show_images {
             if a.is_spoiler() && spoiler.hidden(0) {
@@ -902,7 +941,7 @@ pub(super) fn message_body<'a>(
                     .shaping(Shaping::Advanced)
                     .into(),
             };
-            let toggle = toggle_reactions.then(|| Message::React {
+            let toggle = interactive.then(|| Message::React {
                 message_id: m.id.clone(),
                 emoji: re.emoji.clone(),
                 add: !re.me,
@@ -1053,7 +1092,7 @@ pub(super) fn rich_blocks<'a>(
 }
 
 /// Quoted lines, with a bar as tall as they are on the left.
-fn quote_view(lines: Column<'_, Message>) -> Element<'_, Message> {
+pub(super) fn quote_view(lines: Column<'_, Message>) -> Element<'_, Message> {
     let bar = container(Space::new().width(4).height(Length::Fill)).style(|_| {
         container::Style::default()
             .background(pal::border())

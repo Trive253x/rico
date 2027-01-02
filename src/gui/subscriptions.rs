@@ -229,6 +229,13 @@ impl Gui {
         if self.viewer.is_some() {
             subs.push(on_escape!(Message::CloseViewer));
         }
+        // The waveform of a voice message, while it is heard.
+        if self.specials.playing() {
+            subs.push(
+                iced::time::every(Duration::from_millis(100))
+                    .map(|_| Message::Special(super::specials::SpecialMsg::Heard)),
+            );
+        }
         // The ringtone, for as long as someone is calling us.
         if self.rings() {
             let audio = &self.settings.audio;

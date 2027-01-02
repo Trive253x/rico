@@ -151,6 +151,25 @@ pub fn call_note(m: &crate::discord::models::Message, me: Option<&str>) -> (Stri
     )
 }
 
+/// What a message holds besides text and files, in words: for previews,
+/// notifications and the terminal.
+pub fn special_note(m: &crate::discord::models::Message, ctx: &Ctx) -> Option<String> {
+    if let Some(f) = &m.forwarded {
+        let text = special_note(f, ctx).unwrap_or_else(|| render_content(&f.content, ctx));
+        return Some(tf!("Forwarded: {text}", "Inoltrato: {text}"));
+    }
+    if let Some(p) = &m.poll {
+        return Some(tf!("Poll: {}", "Sondaggio: {}", p.question.text));
+    }
+    if let Some(s) = m.sticker_items.first() {
+        return Some(tf!("Sticker: {}", "Adesivo: {}", s.name));
+    }
+    m.attachments
+        .iter()
+        .any(crate::discord::models::Attachment::is_voice)
+        .then(|| crate::i18n::t("Voice message", "Messaggio vocale").to_string())
+}
+
 /// What a message written by Discord says ("Ada joined the server."); `None`
 /// for people's messages, calls and threads (shown in their own way), and
 /// for the kinds Rico does not know.
@@ -208,6 +227,25 @@ pub fn system_note(m: &crate::discord::models::Message) -> Option<String> {
             "{name} changed the topic of the stage: {content}",
             "{name} ha cambiato l'argomento dello stage: {content}"
         ),
+        46 => {
+            let field = |name: &str| {
+                let mut fields = m.embeds.iter().flat_map(|e| &e.fields);
+                fields
+                    .find(|f| f.name.as_deref() == Some(name))
+                    .and_then(|f| f.value.clone())
+            };
+            let question = field("poll_question_text").unwrap_or_default();
+            match field("victor_answer_text") {
+                Some(winner) => tf!(
+                    "The poll “{question}” is closed: {winner} won.",
+                    "Il sondaggio “{question}” è concluso: ha vinto {winner}."
+                ),
+                None => tf!(
+                    "The poll “{question}” is closed.",
+                    "Il sondaggio “{question}” è concluso."
+                ),
+            }
+        }
         _ => return None,
     })
 }
@@ -549,6 +587,42 @@ mod tests {
         assert_eq!(initials("Rust Italia"), "RI");
         assert_eq!(initials("Homelab & Networking"), "HN");
         assert_eq!(initials("  "), "?");
+    }
+
+    #[test]
+    fn what_a_message_holds_in_words() {
+        use serde_json::json;
+
+        let (users, channels) = (HashMap::new(), HashMap::new());
+        let ctx = Ctx {
+            users: &users,
+            channels: &channels,
+            me: None,
+            roles: &[],
+            my_roles: &[],
+            guild_id: None,
+        };
+        let note = |more: serde_json::Value| {
+            let mut m = serde_json::json!({"id": "1", "channel_id": "2", "author": {"id": "3"}});
+            m.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            let m = serde_json::from_value(m).unwrap();
+            special_note(&m, &ctx).or_else(|| system_note(&m))
+        };
+        assert_eq!(
+            note(json!({"poll": {"question": {"text": "When?"}}})).unwrap(),
+            "Poll: When?"
+        );
+        assert_eq!(
+            note(json!({"message_snapshots": [{"message": {"content": "**a** ||b||"}}]})).unwrap(),
+            "Forwarded: a ▒"
+        );
+        let result = json!({"type": 46, "embeds": [{"type": "poll_result", "fields": [
+            {"name": "poll_question_text", "value": "When?"}, {"name": "victor_answer_text", "value": "Friday"}
+        ]}]});
+        assert_eq!(note(result).unwrap(), "The poll “When?” is closed: Friday won.");
+        assert_eq!(note(json!({"content": "x"})), None);
     }
 
     #[test]
