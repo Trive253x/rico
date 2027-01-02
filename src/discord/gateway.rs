@@ -57,8 +57,8 @@ pub enum GatewayEvent {
     ThreadList(Box<ThreadList>),
     /// Someone (maybe us) joined or left a thread.
     ThreadMembers(Box<ThreadMembersUpdate>),
-    /// We are in this thread (its ID).
-    ThreadJoined(String),
+    /// We are in this thread (its ID), with these flags.
+    ThreadJoined(String, u64),
     /// A role was created or changed (permissions).
     RoleUpdate(Box<GuildRoleUpdate>),
     RoleDelete(GuildRoleDelete),
@@ -648,7 +648,9 @@ fn dispatch<E: From<GatewayEvent>>(
             None => return Ok(()),
         },
         "THREAD_MEMBER_UPDATE" => match parse_event::<ThreadMember>(name, d) {
-            Some(ThreadMember { id: Some(id), .. }) => GatewayEvent::ThreadJoined(id),
+            Some(ThreadMember {
+                id: Some(id), flags, ..
+            }) => GatewayEvent::ThreadJoined(id, flags.unwrap_or_default()),
             _ => return Ok(()),
         },
         "CHANNEL_DELETE" | "THREAD_DELETE" => match parse_event(name, d) {

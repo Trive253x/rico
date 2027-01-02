@@ -14,8 +14,8 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 
 use super::models::{
-    Channel, Emoji, GifResult, GuildNotifySettings, Message, PinsPage, SearchPage, ThreadList, User,
-    UserProfile, MAX_PINS_PAGE, MAX_SEARCH_PAGE, SEARCH_NOT_READY,
+    Channel, Emoji, GifResult, GuildNotifySettings, Message, PinsPage, PostsPage, SearchPage, ThreadList,
+    User, UserProfile, MAX_PINS_PAGE, MAX_SEARCH_PAGE, SEARCH_NOT_READY,
 };
 use super::USER_AGENT;
 
@@ -436,6 +436,104 @@ impl Rest {
             .await
     }
 
+    /// The same for private threads: all of them for the moderators, else
+    /// the ones we are in (only the first page, its next starts otherwise).
+    pub async fn archived_private(
+        &self,
+        channel_id: &str,
+        all: bool,
+        before: Option<&str>,
+    ) -> Result<ThreadList> {
+        let what = if all {
+            "threads/archived/private"
+        } else {
+            "users/@me/threads/archived/private"
+        };
+        let path = dated_path(channel_id, what, ARCHIVED_PAGE, before.filter(|_| all))?;
+        let mut list: ThreadList = self.call(Method::GET, &path, None).await?;
+        list.has_more &= all;
+        Ok(list)
+    }
+
+    /// Starts a thread, from a message or not. This and the next ones only
+    /// on a click of the user, and sent once.
+    pub async fn new_thread(
+        &self,
+        channel_id: &str,
+        message_id: Option<&str>,
+        name: &str,
+        private: bool,
+    ) -> Result<Channel> {
+        let (path, body) = match message_id {
+            Some(m) => (
+                channel_path(channel_id, &format!("/messages/{}/threads", valid(m)?))?,
+                json!({ "name": name }),
+            ),
+            None => (
+                channel_path(channel_id, "/threads")?,
+                json!({ "name": name, "type": if private { 12 } else { 11 } }),
+            ),
+        };
+        self.call_once(Method::POST, &path, Some(&body)).await
+    }
+
+    /// Writes a post in a forum.
+    pub async fn new_post(&self, forum: &str, name: &str, content: &str, tags: &[String]) -> Result<Channel> {
+        let body = json!({ "name": name, "applied_tags": tags, "message": { "content": content } });
+        self.call_once(Method::POST, &channel_path(forum, "/threads")?, Some(&body))
+            .await
+    }
+
+    pub async fn change_thread(&self, thread_id: &str, change: &ThreadChange) -> Result<Channel> {
+        let body = match change {
+            ThreadChange::Name(n) => json!({ "name": n }),
+            ThreadChange::Archived(on) => json!({ "archived": on }),
+            ThreadChange::Locked(on) => json!({ "locked": on }),
+        };
+        self.call_once(Method::PATCH, &channel_path(thread_id, "")?, Some(&body))
+            .await
+    }
+
+    pub async fn delete_thread(&self, thread_id: &str) -> Result<()> {
+        self.call_once::<Value>(Method::DELETE, &channel_path(thread_id, "")?, None)
+            .await
+            .map(drop)
+    }
+
+    /// What a thread we are in notifies (`THREAD_ALL` and the others).
+    pub async fn set_thread_flags(&self, thread_id: &str, flags: u64) -> Result<()> {
+        let path = channel_path(thread_id, "/thread-members/@me/settings")?;
+        self.call::<Value>(Method::PATCH, &path, Some(&json!({ "flags": flags })))
+            .await
+            .map(drop)
+    }
+
+    /// Pins a message for everyone in the channel, or takes the pin away.
+    pub async fn pin(&self, channel_id: &str, message_id: &str, on: bool) -> Result<()> {
+        let path = channel_path(channel_id, &format!("/messages/pins/{}", valid(message_id)?))?;
+        let method = if on { Method::PUT } else { Method::DELETE };
+        self.call_once::<Value>(method, &path, None).await.map(drop)
+    }
+
+    /// Our notifications of a channel, a category or a conversation (no
+    /// server). Discord answers with the settings of the whole place.
+    pub async fn set_channel_notify(
+        &self,
+        guild_id: Option<&str>,
+        channel_id: &str,
+        change: Notify,
+    ) -> Result<GuildNotifySettings> {
+        let place = guild_id.map_or(Ok("@me"), valid)?;
+        let mut all = serde_json::Map::new();
+        all.insert(valid(channel_id)?.to_string(), change.body());
+        self.call(
+            Method::PATCH,
+            &format!("/users/@me/guilds/{place}/settings"),
+            Some(&json!({ "channel_overrides": all })),
+        )
+        .await
+    }
+
     /// Joins or leaves a thread, only with a click.
     pub async fn join_thread(&self, thread_id: &str, join: bool) -> Result<()> {
         if !crate::media::valid_id(thread_id) {
@@ -451,13 +549,21 @@ impl Rest {
     /// user searches. A place Discord is still indexing is asked again a few
     /// times, after the wait it says.
     pub async fn search(&self, query: &SearchQuery, before: Option<&str>) -> Result<SearchPage> {
-        let path = query.path(before)?;
+        self.indexed(&query.path(before)?).await
+    }
+
+    /// The posts of a forum, asked when it is opened or searched.
+    pub async fn posts(&self, query: &PostQuery) -> Result<PostsPage> {
+        self.indexed(&query.path()?).await
+    }
+
+    async fn indexed<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
         for _ in 0..SEARCH_TRIES {
-            let page: SearchPage = self.call(Method::GET, &path, None).await?;
-            if page.code != Some(SEARCH_NOT_READY) {
-                return Ok(page);
+            let page: Value = self.call(Method::GET, path, None).await?;
+            if page["code"] != SEARCH_NOT_READY {
+                return serde_json::from_value(page).map_err(|_| anyhow::anyhow!("unreadable answer"));
             }
-            let wait = page.retry_after.unwrap_or(2.0).clamp(1.0, 10.0);
+            let wait = page["retry_after"].as_f64().unwrap_or(2.0).clamp(1.0, 10.0);
             tokio::time::sleep(Duration::from_secs_f64(wait)).await;
         }
         bail!(crate::i18n::t(
@@ -1115,6 +1221,98 @@ pub enum Has {
     Link,
 }
 
+/// What to change in a thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThreadChange {
+    Name(String),
+    Archived(bool),
+    Locked(bool),
+}
+
+/// Our notifications of a channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notify {
+    /// For some minutes, or until turned off.
+    Mute(Option<u32>),
+    Unmute,
+    /// 0 every message, 1 only mentions, 2 nothing, 3 as the server.
+    Level(u8),
+}
+
+impl Notify {
+    /// When the mute ends.
+    pub fn ends(self) -> Option<String> {
+        match self {
+            Self::Mute(Some(minutes)) => {
+                let end = chrono::Utc::now() + chrono::Duration::minutes(minutes.into());
+                Some(end.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+            }
+            _ => None,
+        }
+    }
+
+    fn body(self) -> Value {
+        match self {
+            Self::Mute(minutes) => json!({ "muted": true, "mute_config": {
+                "selected_time_window": minutes.map_or(-1, |m| i64::from(m) * 60),
+                "end_time": self.ends(),
+            }}),
+            Self::Unmute => json!({ "muted": false, "mute_config": null }),
+            Self::Level(n) => json!({ "message_notifications": n }),
+        }
+    }
+}
+
+/// Which posts of a forum, 25 at a time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PostQuery {
+    pub forum: String,
+    /// Words of the title.
+    pub name: String,
+    pub tag: Option<String>,
+    /// The newest first, instead of the latest active.
+    pub by_creation: bool,
+    pub offset: usize,
+}
+
+impl PostQuery {
+    fn path(&self) -> Result<String> {
+        let sort = match (self.name.is_empty(), self.by_creation) {
+            (false, _) => "relevance",
+            (_, true) => "creation_time",
+            _ => "last_message_time",
+        };
+        let what = format!(
+            "/threads/search?sort_by={sort}&sort_order=desc&limit={MAX_SEARCH_PAGE}&offset={}",
+            self.offset
+        );
+        let mut path = channel_path(&self.forum, &what)?;
+        if let Some(tag) = &self.tag {
+            let _ = write!(path, "&tag={}&tag_setting=match_some", valid(tag)?);
+        }
+        if !self.name.is_empty() {
+            let name: String = self.name.chars().take(MAX_THREAD_NAME).collect();
+            let _ = write!(path, "&name={}", encode_query(&name));
+        }
+        Ok(path)
+    }
+}
+
+/// Longest name of a thread.
+pub const MAX_THREAD_NAME: usize = 100;
+
+/// An ID that can go in an address.
+fn valid(id: &str) -> Result<&str> {
+    if !crate::media::valid_id(id) {
+        bail!("invalid id");
+    }
+    Ok(id)
+}
+
+fn channel_path(channel_id: &str, what: &str) -> Result<String> {
+    Ok(format!("/channels/{}{what}", valid(channel_id)?))
+}
+
 /// A search in the messages.
 #[derive(Clone)]
 pub struct SearchQuery {
@@ -1125,6 +1323,12 @@ pub struct SearchQuery {
     pub only_channel: bool,
     pub content: String,
     pub has: Option<Has>,
+    /// Who wrote it, and who it mentions.
+    pub from: Option<String>,
+    pub mentions: Option<String>,
+    /// From this day on, and until the day before this one (here).
+    pub since: Option<chrono::NaiveDate>,
+    pub until: Option<chrono::NaiveDate>,
 }
 
 /// Without the words searched: they are not for the log.
@@ -1166,9 +1370,21 @@ impl SearchQuery {
             Some(Has::Link) => path.push_str("&has=link"),
             None => {}
         }
-        if let Some(before) = before {
+        for (what, id) in [("author_id", &self.from), ("mentions", &self.mentions)] {
+            if let Some(id) = id {
+                let _ = write!(path, "&{what}={}", valid(id)?);
+            }
+        }
+        if let Some(id) = self.since.and_then(day_id) {
+            let _ = write!(path, "&min_id={id}");
+        }
+        // The page's own start is always the older one.
+        if let Some(before) = before
+            .map(str::to_string)
+            .or_else(|| self.until.and_then(day_id).map(|id| id.to_string()))
+        {
             path.push_str("&max_id=");
-            path.push_str(before);
+            path.push_str(&before);
         }
         Ok(path)
     }
@@ -1204,6 +1420,15 @@ fn dated_path(channel_id: &str, what: &str, limit: usize, before: Option<&str>) 
     Ok(path)
 }
 
+/// The first ID of a day, as it starts here.
+pub fn day_id(day: chrono::NaiveDate) -> Option<u64> {
+    use chrono::TimeZone;
+    let start = chrono::Local
+        .from_local_datetime(&day.and_hms_opt(0, 0, 0)?)
+        .earliest()?;
+    crate::store::ms_snowflake(start.timestamp_millis())
+}
+
 fn encode_query(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -1227,6 +1452,10 @@ mod tests {
             only_channel: false,
             content: "caffè & x=1".into(),
             has: Some(Has::Link),
+            from: None,
+            mentions: None,
+            since: None,
+            until: None,
         };
         assert_eq!(
             q.path(None).unwrap(),
@@ -1261,11 +1490,51 @@ mod tests {
         )
         .unwrap();
         assert_eq!((page.messages.len(), page.total_results), (1, 9));
-        let wait: SearchPage = serde_json::from_str(
+        let wait: Value = serde_json::from_str(
             r#"{"message": "Index not yet available", "code": 110000, "documents_indexed": 0, "retry_after": 2}"#,
         )
         .unwrap();
-        assert_eq!((wait.code, wait.retry_after), (Some(SEARCH_NOT_READY), Some(2.0)));
+        assert!(wait["code"] == SEARCH_NOT_READY && wait["retry_after"] == 2);
+    }
+
+    #[test]
+    fn forum_and_notification_requests() {
+        let mut q = PostQuery {
+            forum: "12".into(),
+            tag: Some("7".into()),
+            offset: 25,
+            ..Default::default()
+        };
+        assert_eq!(
+            q.path().unwrap(),
+            "/channels/12/threads/search?sort_by=last_message_time&sort_order=desc&limit=25&offset=25\
+             &tag=7&tag_setting=match_some"
+        );
+        q.name = "a&b".into();
+        assert!(q.path().unwrap().ends_with("&name=a%26b") && q.path().unwrap().contains("=relevance&"));
+        q.tag = Some("7&x".into());
+        assert!(q.path().is_err());
+        assert!(channel_path("1/../2", "").is_err());
+
+        let body = Notify::Mute(Some(15)).body();
+        assert_eq!(body["mute_config"]["selected_time_window"], 900);
+        let end = body["mute_config"]["end_time"].as_str().unwrap();
+        assert!(chrono::DateTime::parse_from_rfc3339(end).unwrap() > chrono::Utc::now());
+        let body = Notify::Mute(None).body();
+        assert!(
+            body["mute_config"]["selected_time_window"] == -1 && body["mute_config"]["end_time"].is_null()
+        );
+        assert_eq!(Notify::Level(1).body(), json!({"message_notifications": 1}));
+    }
+
+    #[test]
+    fn a_day_is_an_id() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+        let id = day_id(day).unwrap().to_string();
+        let ms = i64::try_from(crate::store::snowflake_ms(&id).unwrap()).unwrap();
+        let back = chrono::DateTime::from_timestamp_millis(ms).unwrap();
+        assert_eq!(back.with_timezone(&chrono::Local).date_naive(), day);
+        assert_eq!(day_id(chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()), None);
     }
 
     #[test]

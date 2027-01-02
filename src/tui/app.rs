@@ -903,7 +903,7 @@ impl App {
                 if !rows.get(self.channel_sel).is_some_and(ChannelRow::is_selectable) {
                     self.channel_sel = first_selectable(&rows);
                 }
-                if let Some(c) = reload {
+                if let Some(c) = reload.filter(|c| self.store.forum(c).is_none()) {
                     self.fetch_history(c, None);
                 }
                 self.conn = ConnState::Online;
@@ -945,9 +945,9 @@ impl App {
                 self.store.thread_members(&u);
                 self.restore_selection(sel);
             }
-            GatewayEvent::ThreadJoined(id) => {
+            GatewayEvent::ThreadJoined(id, flags) => {
                 let sel = self.selection();
-                self.store.set_joined(&id, true);
+                self.store.set_member(&id, Some(flags));
                 self.restore_selection(sel);
             }
             GatewayEvent::RoleUpdate(r) => {

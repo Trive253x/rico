@@ -2751,7 +2751,7 @@ fn threads_in_the_demo() {
     let _ = gui.view();
     // The archived ones only on request.
     assert!(gui.store.thread("59001").is_none());
-    let _ = gui.update(Message::MoreThreads);
+    let _ = gui.update(Message::ThreadsTab(threads::Tab::Archived));
     assert!(gui.store.thread("59001").is_some());
     let _ = gui.view();
 
@@ -2761,9 +2761,9 @@ fn threads_in_the_demo() {
     assert_eq!(gui.store.current.as_deref(), Some("60003"));
     let _ = gui.view();
     let _ = gui.update(Message::SetThreadJoined("60003".into(), true));
-    assert!(gui.store.thread("60003").unwrap().joined);
+    assert!(gui.store.thread("60003").unwrap().joined());
     let _ = gui.update(Message::SetThreadJoined("60003".into(), false));
-    assert!(!gui.store.thread("60003").unwrap().joined);
+    assert!(!gui.store.thread("60003").unwrap().joined());
     let _ = gui.update(Message::ComposerChanged("Thanks".into()));
     let _ = gui.update(Message::Send);
     assert_eq!(gui.store.messages["60003"].last().unwrap().content, "Thanks");
@@ -2777,7 +2777,7 @@ fn threads_in_the_demo() {
     let _ = gui.update(Message::OpenThread("59001".into()));
     assert!(!gui.store.can_send("59001"));
     let _ = gui.update(Message::SetThreadJoined("59001".into(), true));
-    assert!(!gui.store.thread("59001").unwrap().joined);
+    assert!(!gui.store.thread("59001").unwrap().joined());
     let _ = gui.view();
     // Back to the channel.
     let _ = gui.update(Message::OpenThread("1001".into()));
@@ -2793,6 +2793,144 @@ fn threads_in_the_demo() {
     // Direct messages have none; a hidden channel's cannot be opened.
     let _ = gui.update(Message::OpenThread("1005".into()));
     assert_eq!(gui.store.current.as_deref(), Some("1001"));
+}
+
+#[test]
+fn channels_and_threads_from_their_menu() {
+    use places::{Op, Page, PlaceMsg as P, Window};
+    use rest::{Notify, ThreadChange};
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let send = |gui: &mut Gui, m: P| {
+        let _ = gui.update(Message::Place(m));
+        let _ = gui.view();
+    };
+    let at = iced::Point::ORIGIN;
+    for id in ["1001", "1010", "1007", "60005", "5001"] {
+        send(&mut gui, P::Menu(id.into(), at));
+        assert!(gui.popup_open());
+        for page in [Page::Mute, Page::Level, Page::Main] {
+            send(&mut gui, P::Page(page));
+        }
+    }
+    // The category mutes what is in it, and only that.
+    send(
+        &mut gui,
+        P::Run(Op::Notify("1010".into(), Notify::Mute(Some(60)))),
+    );
+    assert!(gui.places.window.is_none());
+    assert!(gui.store.is_muted("1003") && gui.store.is_muted("60005") && !gui.store.is_muted("1000"));
+    assert!(gui.store.muted_itself("1010") && !gui.store.muted_itself("1003"));
+    send(&mut gui, P::Run(Op::Notify("1010".into(), Notify::Unmute)));
+    assert!(!gui.store.is_muted("1003"));
+    send(&mut gui, P::Run(Op::Notify("5001".into(), Notify::Mute(None))));
+    assert!(gui.store.is_muted("5001") && !gui.store.is_muted("5002"));
+
+    // Our thread changes name; someone else's does not, without being a moderator.
+    let mut ours = gui.store.thread("60005").unwrap().clone();
+    ours.owner_id = Some("900".into());
+    gui.store.upsert_thread(ours, "100");
+    send(&mut gui, P::AskRename("60005".into()));
+    send(&mut gui, P::Name("  ".into()));
+    send(&mut gui, P::Confirm);
+    assert!(gui.places.window.is_some(), "a name is needed");
+    send(&mut gui, P::Name("Old laptops".into()));
+    send(&mut gui, P::Confirm);
+    assert_eq!(gui.store.channel_label("60005"), "#Old laptops");
+    let close = |id: &str| P::Run(Op::Change(id.into(), ThreadChange::Archived(true)));
+    send(&mut gui, close("60003"));
+    send(&mut gui, close("60005"));
+    assert!(!gui.store.thread("60003").unwrap().archived() && gui.store.thread("60005").unwrap().archived());
+    send(&mut gui, P::Run(Op::Delete("60003".into())));
+    assert!(gui.store.thread("60003").is_some(), "only moderators");
+
+    // A thread from a message, a pin: a window first, and nothing in the demo.
+    let id = gui.store.messages["1001"].last().unwrap().id.clone();
+    let _ = gui.update(Message::OpenMessageMenu(id.clone(), at));
+    let _ = gui.update(Message::MessageAction(context::Action::Pin(true)));
+    assert!(matches!(gui.places.window, Some(Window::Pin { .. })));
+    send(&mut gui, P::Confirm);
+    send(&mut gui, P::AskThread("1001".into(), Some(id)));
+    send(&mut gui, P::Close);
+    // Not where we cannot: a direct message, a forum.
+    for id in ["5001", "1007", "1004"] {
+        send(&mut gui, P::AskThread(id.into(), None));
+        assert_eq!(gui.places.window.is_some(), id == "1004", "{id}");
+    }
+}
+
+#[test]
+fn a_forum_in_the_demo() {
+    use forum::ForumMsg as F;
+    use places::PlaceMsg as P;
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1007".into()));
+    let _ = gui.view();
+    let names = |gui: &Gui, tag, new| -> Vec<String> {
+        let posts = gui.store.posts("1007", tag, new);
+        posts.iter().filter_map(|p| p.name.clone()).collect()
+    };
+    // The one kept at the top first.
+    assert_eq!(
+        names(&gui, None, false),
+        [
+            "Read me first",
+            "Which build to start with?",
+            "The game does not start"
+        ]
+    );
+    assert_eq!(names(&gui, None, true)[1], "The game does not start");
+    assert_eq!(names(&gui, Some("83"), false).len(), 1);
+    for m in [
+        F::Tag(Some("83".into())),
+        F::ByCreation(true),
+        F::Input("build".into()),
+        F::Search,
+        F::Tag(None),
+        F::More,
+        F::Loaded(0, Err("late".into())),
+    ] {
+        let _ = gui.update(Message::Forum(m));
+        let _ = gui.view();
+    }
+    // No message can be written in the forum itself.
+    assert!(!gui.store.can_send("1007") && gui.store.can_post("1007"));
+    let _ = gui.update(Message::Place(P::AskPost("1007".into())));
+    let _ = gui.update(Message::Place(P::Name("A guide".into())));
+    let _ = gui.update(Message::Place(P::Tag("82".into())));
+    let _ = gui.update(Message::Place(P::Confirm));
+    assert!(gui.places.window.is_some(), "a message is needed");
+    let _ = gui.view();
+    let _ = gui.update(Message::Place(P::Close));
+    let post = gui.store.posts("1007", None, false)[1].id.clone();
+    let _ = gui.update(Message::OpenThread(post.clone()));
+    assert!(gui.store.current.as_ref() == Some(&post) && gui.store.can_send(&post));
+}
+
+#[test]
+fn search_by_person_and_day() {
+    use search::{Filter, FilterMsg as F};
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel("1001".into()));
+    let _ = gui.update(Message::ToggleSearch);
+    let send = |gui: &mut Gui, m: F| {
+        let _ = gui.update(Message::SearchFilter(m));
+        let _ = gui.view();
+    };
+    send(&mut gui, F::Toggle(Filter::From));
+    send(&mut gui, F::Input("giu".into()));
+    send(&mut gui, F::Person("901".into(), "Giulia".into()));
+    assert!(!gui.search.rows.is_empty() && gui.search.rows.iter().all(|r| r.author_id == "901"));
+    send(&mut gui, F::Toggle(Filter::Until));
+    send(&mut gui, F::Input("31/02/2026".into()));
+    send(&mut gui, F::Day);
+    assert!(!gui.search.rows.is_empty(), "not a day: nothing changes");
+    send(&mut gui, F::Input("2020-01-31".into()));
+    send(&mut gui, F::Day);
+    assert!(gui.search.rows.is_empty());
+    // Taken away with another click.
+    send(&mut gui, F::Toggle(Filter::Until));
+    assert!(!gui.search.rows.is_empty());
 }
 
 /// Not the demo: a gateway that records what would be sent, and no REST.

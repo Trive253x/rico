@@ -21,6 +21,10 @@ pub mod kind {
     pub const PUBLIC_THREAD: u8 = 11;
     pub const PRIVATE_THREAD: u8 = 12;
     pub const STAGE: u8 = 13;
+    /// Only threads (the posts), no messages of its own.
+    pub const FORUM: u8 = 15;
+    /// A forum of pictures.
+    pub const MEDIA: u8 = 16;
 
     pub fn is_thread(kind: u8) -> bool {
         matches!(kind, ANNOUNCEMENT_THREAD | PUBLIC_THREAD | PRIVATE_THREAD)
@@ -98,14 +102,79 @@ pub struct Channel {
     /// Only threads: archived, locked.
     #[serde(default)]
     pub thread_metadata: Option<ThreadMetadata>,
-    /// Only threads: we are in it (`member` is there).
-    #[serde(rename = "member", default, deserialize_with = "present")]
-    pub joined: bool,
+    /// Only threads: there if we are in it.
+    #[serde(default)]
+    pub member: Option<Membership>,
     #[serde(default)]
     pub message_count: Option<u32>,
+    #[serde(default)]
+    pub flags: u64,
+    /// Only forums: the tags a post can have.
+    #[serde(default, deserialize_with = "lenient")]
+    pub available_tags: Vec<ForumTag>,
+    /// Only posts: their tags.
+    #[serde(default, deserialize_with = "lenient")]
+    pub applied_tags: Vec<String>,
 }
 
+/// Our membership of a thread.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+pub struct Membership {
+    /// What it notifies, if we chose: see [`THREAD_ALL`].
+    #[serde(default)]
+    pub flags: u64,
+}
+
+/// What a thread notifies us, in the flags of our membership.
+pub const THREAD_ALL: u64 = 1 << 1;
+pub const THREAD_MENTIONS: u64 = 1 << 2;
+pub const THREAD_NOTHING: u64 = 1 << 3;
+
+/// A post kept at the top of its forum (`Channel::flags`).
+pub const POST_PINNED: u64 = 1 << 1;
+/// Posts of this forum need a tag (`Channel::flags`).
+pub const TAG_REQUIRED: u64 = 1 << 4;
+/// Most tags a post can have.
+pub const MAX_POST_TAGS: usize = 5;
+
 #[derive(Debug, Clone, Deserialize)]
+pub struct ForumTag {
+    pub id: String,
+    pub name: String,
+    /// Only who manages the threads can give it.
+    #[serde(default)]
+    pub moderated: bool,
+    /// An emoji of Unicode.
+    #[serde(default)]
+    pub emoji_name: Option<String>,
+    #[serde(default)]
+    pub emoji_id: Option<String>,
+}
+
+impl ForumTag {
+    /// With its emoji, if it is text.
+    pub fn label(&self) -> String {
+        match (&self.emoji_name, &self.emoji_id) {
+            (Some(e), None) if !e.is_empty() => format!("{e} {}", self.name),
+            _ => self.name.clone(),
+        }
+    }
+}
+
+/// Posts of a forum, each with the message it starts with.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PostsPage {
+    #[serde(default, deserialize_with = "lenient")]
+    pub threads: Vec<Channel>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub members: Vec<ThreadMember>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub first_messages: Vec<Message>,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct ThreadMetadata {
     #[serde(default)]
     pub archived: bool,
@@ -123,6 +192,8 @@ pub struct ThreadMember {
     pub id: Option<String>,
     #[serde(default)]
     pub user_id: Option<String>,
+    #[serde(default)]
+    pub flags: Option<u64>,
 }
 
 /// Threads with our memberships: `THREAD_LIST_SYNC`, a list of archived
@@ -169,11 +240,6 @@ fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
         .collect())
 }
 
-/// The field is there and is not `null`.
-fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    Ok(Option::<serde::de::IgnoredAny>::deserialize(d)?.is_some())
-}
-
 /// A thread, or nothing if it cannot be read (the message stays).
 fn thread_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Box<Channel>>, D::Error> {
     let raw: Option<serde_json::Value> = Option::deserialize(d)?;
@@ -199,6 +265,15 @@ impl Channel {
 
     pub fn is_thread(&self) -> bool {
         kind::is_thread(self.kind)
+    }
+
+    pub fn is_forum(&self) -> bool {
+        matches!(self.kind, kind::FORUM | kind::MEDIA)
+    }
+
+    /// A thread we are in.
+    pub fn joined(&self) -> bool {
+        self.member.is_some()
     }
 
     pub fn archived(&self) -> bool {
@@ -752,6 +827,8 @@ pub struct Message {
     #[serde(default)]
     pub edited_timestamp: Option<String>,
     #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
     pub attachments: Vec<Attachment>,
     #[serde(default)]
     pub mentions: Vec<User>,
@@ -866,18 +943,11 @@ pub struct SearchPage {
     pub threads: Vec<Channel>,
     #[serde(default, deserialize_with = "lenient")]
     pub members: Vec<ThreadMember>,
-    /// Instead of the results: the place is still being indexed
-    /// ([`SEARCH_NOT_READY`]).
-    #[serde(default)]
-    pub code: Option<u64>,
-    /// Seconds to wait before asking again.
-    #[serde(default)]
-    pub retry_after: Option<f64>,
 }
 
 /// Most results in a page (Discord's own limit).
 pub const MAX_SEARCH_PAGE: usize = 25;
-/// "Index not yet available. Try again later".
+/// "Index not yet available. Try again later": the code instead of results.
 pub const SEARCH_NOT_READY: u64 = 110_000;
 
 fn de_results<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Message>, D::Error> {
@@ -1049,6 +1119,8 @@ pub struct MessageUpdate {
     pub content: Option<String>,
     #[serde(default)]
     pub edited_timestamp: Option<String>,
+    #[serde(default)]
+    pub pinned: Option<bool>,
     #[serde(default)]
     pub attachments: Option<Vec<Attachment>>,
     /// Discord adds link previews with a later `MESSAGE_UPDATE`.

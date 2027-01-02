@@ -44,6 +44,11 @@ impl Pins {
         self.rows.retain(|r| r.message_id != message_id);
     }
 
+    /// One more: asked again at the next opening.
+    pub fn outdated(&mut self) {
+        self.loaded_at = None;
+    }
+
     /// The message changed: asked again at the next opening.
     pub fn stale(&mut self, message_id: &str) {
         if self.rows.iter().any(|r| r.message_id == message_id) {
@@ -143,13 +148,25 @@ pub fn view<'a>(
     images: &'a HashMap<String, Preview>,
 ) -> Element<'a, Message> {
     let mut list = Column::new().spacing(6);
+    let can_remove = store.can_pin(&pins.channel_id);
     for r in &pins.rows {
-        list = list.push(found::row_view(
-            r,
-            store,
-            images,
-            Message::OpenPin(r.message_id.clone()),
-        ));
+        let row = found::row_view(r, store, images, Message::OpenPin(r.message_id.clone()));
+        let remove = can_remove.then(|| {
+            let op = places::Op::Pin {
+                channel_id: r.channel_id.clone(),
+                message_id: r.message_id.clone(),
+                on: false,
+            };
+            button(text(t("Remove", "Togli")).size(12))
+                .padding([4, 8])
+                .style(ghost)
+                .on_press(places::msg(places::PlaceMsg::Run(op)))
+        });
+        list = list.push(
+            iced::widget::row![container(row).width(Length::Fill), remove]
+                .spacing(6)
+                .align_y(Vertical::Center),
+        );
     }
     let end = ListEnd {
         loading: pins.loading.then(|| t("Loading…", "Caricamento…")),

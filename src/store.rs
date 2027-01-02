@@ -34,7 +34,8 @@ pub const TYPING_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChannelRow {
-    Category(String),
+    /// Its ID and name.
+    Category(String, String),
     Channel {
         id: String,
         name: String,
@@ -557,6 +558,10 @@ impl Store {
         let latest = self.latest_message(channel_id);
         self.mark_read(channel_id, latest.as_deref());
         self.current = Some(channel_id.to_string());
+        // It has no messages of its own.
+        if self.forum(channel_id).is_some() {
+            return false;
+        }
         if !self.can(channel_id, permissions::READ_MESSAGE_HISTORY) {
             self.exhausted.insert(channel_id.to_string());
             return false;
@@ -624,7 +629,7 @@ impl Store {
             .map(|(g, base)| {
                 g.channels
                     .iter()
-                    .filter(|c| c.is_text() || c.is_voice())
+                    .filter(|c| c.is_text() || c.is_voice() || c.is_forum())
                     .filter(|c| base.in_channel(&c.permission_overwrites) & permissions::VIEW_CHANNEL == 0)
                     .count()
             })
@@ -634,6 +639,7 @@ impl Store {
     /// We can write in the channel (viewing it and sending messages).
     pub fn can_send(&self, channel_id: &str) -> bool {
         self.can(channel_id, permissions::VIEW_CHANNEL | permissions::SEND_MESSAGES)
+            && self.forum(channel_id).is_none()
     }
 
     /// We can reply to messages in the channel (sending and reading the
@@ -643,6 +649,15 @@ impl Store {
             channel_id,
             permissions::VIEW_CHANNEL | permissions::SEND_MESSAGES | permissions::READ_MESSAGE_HISTORY,
         )
+    }
+
+    /// We can pin messages of the channel and take the pins away.
+    pub fn can_pin(&self, channel_id: &str) -> bool {
+        self.is_active(channel_id)
+            && self.can(
+                channel_id,
+                permissions::VIEW_CHANNEL | permissions::READ_MESSAGE_HISTORY | permissions::PIN_MESSAGES,
+            )
     }
 
     /// We can use bots' commands in the channel.
@@ -1308,6 +1323,9 @@ impl Store {
         if u.edited_timestamp.is_some() {
             m.edited_timestamp = u.edited_timestamp;
         }
+        if let Some(p) = u.pinned {
+            m.pinned = p;
+        }
         if let Some(a) = u.attachments {
             m.attachments = a;
         }
@@ -1718,10 +1736,17 @@ impl Store {
     }
 }
 
+const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
+
 /// When a Discord ID was made, in milliseconds since 1970.
 pub fn snowflake_ms(id: &str) -> Option<u64> {
-    const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
     id.parse::<u64>().ok().map(|n| (n >> 22) + DISCORD_EPOCH_MS)
+}
+
+/// The first ID of a moment: the other way round.
+pub fn ms_snowflake(ms: i64) -> Option<u64> {
+    let ms = u64::try_from(ms).ok()?.checked_sub(DISCORD_EPOCH_MS)?;
+    ms.checked_mul(1 << 22)
 }
 
 pub fn first_selectable(rows: &[ChannelRow]) -> usize {
@@ -1734,7 +1759,7 @@ pub fn first_selectable(rows: &[ChannelRow]) -> usize {
 /// (text before voice, then by position). `can_view` leaves out the channels we cannot see; a category without
 /// visible channels is not shown.
 pub fn guild_rows(channels: &[Channel], can_view: impl Fn(&Channel) -> bool) -> Vec<ChannelRow> {
-    let visible = |c: &&Channel| (c.is_text() || c.is_voice()) && can_view(c);
+    let visible = |c: &&Channel| (c.is_text() || c.is_voice() || c.is_forum()) && can_view(c);
     let order = |a: &&Channel, b: &&Channel| {
         (a.is_voice(), a.position.unwrap_or(0))
             .cmp(&(b.is_voice(), b.position.unwrap_or(0)))
@@ -1744,7 +1769,7 @@ pub fn guild_rows(channels: &[Channel], can_view: impl Fn(&Channel) -> bool) -> 
         id: c.id.clone(),
         name: c.name.clone().unwrap_or_default(),
         kind: c.kind,
-        selectable: c.is_text(),
+        selectable: c.is_text() || c.is_forum(),
     };
 
     let mut rows = Vec::new();
@@ -1773,7 +1798,10 @@ pub fn guild_rows(channels: &[Channel], can_view: impl Fn(&Channel) -> bool) -> 
             continue;
         }
         children.sort_by(order);
-        rows.push(ChannelRow::Category(cat.name.clone().unwrap_or_default()));
+        rows.push(ChannelRow::Category(
+            cat.id.clone(),
+            cat.name.clone().unwrap_or_default(),
+        ));
         rows.extend(children.into_iter().map(row));
     }
     rows
@@ -2149,7 +2177,7 @@ mod tests {
         let names: Vec<String> = rows
             .iter()
             .map(|r| match r {
-                ChannelRow::Category(n) => format!("[{n}]"),
+                ChannelRow::Category(_, n) => format!("[{n}]"),
                 ChannelRow::Channel { name, .. } => name.clone(),
             })
             .collect();
@@ -2166,7 +2194,7 @@ mod tests {
                 .iter()
                 .filter_map(|r| match r {
                     ChannelRow::Channel { name, .. } => Some(name.clone()),
-                    ChannelRow::Category(_) => None,
+                    ChannelRow::Category(..) => None,
                 })
                 .collect()
         };

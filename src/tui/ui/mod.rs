@@ -153,7 +153,7 @@ fn draw_channels(f: &mut Frame, app: &mut App, area: Rect) {
     let items: Vec<ListItem> = rows
         .iter()
         .map(|row| match row {
-            ChannelRow::Category(name) => ListItem::new(Line::styled(
+            ChannelRow::Category(_, name) => ListItem::new(Line::styled(
                 name.to_uppercase(),
                 Style::new().fg(MUTED).add_modifier(Modifier::BOLD),
             )),

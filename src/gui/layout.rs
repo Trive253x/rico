@@ -287,22 +287,24 @@ impl Gui {
         }
         for r in rows {
             match r {
-                ChannelRow::Category(name) => {
-                    list = list.push(
-                        container(
-                            text(name.to_uppercase())
-                                .size(11)
-                                .font(BOLD)
-                                .color(pal::muted())
-                                .shaping(Shaping::Advanced),
-                        )
-                        .padding(Padding {
-                            top: 12.0,
-                            right: 4.0,
-                            bottom: 4.0,
-                            left: 6.0,
-                        }),
-                    );
+                ChannelRow::Category(id, name) => {
+                    let title = container(
+                        text(name.to_uppercase())
+                            .size(11)
+                            .font(BOLD)
+                            .color(pal::muted())
+                            .shaping(Shaping::Advanced),
+                    )
+                    .width(Length::Fill)
+                    .padding(Padding {
+                        top: 12.0,
+                        right: 4.0,
+                        bottom: 4.0,
+                        left: 6.0,
+                    });
+                    list = list.push(context::RightClick::new(title, move |at| {
+                        places::msg(places::PlaceMsg::Menu(id.clone(), at))
+                    }));
                 }
                 ChannelRow::Channel {
                     id,
@@ -312,11 +314,14 @@ impl Gui {
                 } => {
                     let selected = self.store.current.as_deref() == Some(id.as_str());
                     let unread = self.store.unread.contains(&id);
+                    let muted = self.store.is_muted(&id);
                     let mut label = text(name.clone()).size(13).shaping(Shaping::Advanced);
                     if unread {
                         label = label.font(BOLD);
                     } else if !selected {
-                        label = label.color(pal::muted());
+                        // A muted one steps back.
+                        let a = if muted { 0.5 } else { 1.0 };
+                        label = label.color(iced::Color { a, ..pal::muted() });
                     }
                     // Private conversations: the other person's avatar (or the
                     // group's picture), small, instead of the "@".
@@ -397,7 +402,13 @@ impl Gui {
                             Some(user) => chat::person_menu(item, user, None),
                             None => item.into(),
                         },
-                        None => item.into(),
+                        None => {
+                            let id = id.clone();
+                            context::RightClick::new(item, move |at| {
+                                places::msg(places::PlaceMsg::Menu(id.clone(), at))
+                            })
+                            .into()
+                        }
                     };
                     list = list.push(item);
                     // Who is in the voice channel, with who is speaking in green.

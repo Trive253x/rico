@@ -440,6 +440,7 @@ pub fn channel_symbol(k: u8) -> &'static str {
     match k {
         kind::GUILD_VOICE | kind::STAGE => "♪",
         kind::ANNOUNCEMENT => "»",
+        kind::FORUM | kind::MEDIA => "≡",
         kind::DM | kind::GROUP_DM => "@",
         kind::ANNOUNCEMENT_THREAD | kind::PUBLIC_THREAD | kind::PRIVATE_THREAD => "↳",
         _ => "#",

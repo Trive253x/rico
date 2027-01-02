@@ -53,7 +53,7 @@ replied message and the email login were tried by the owner on Discord
 | # | What | Size |
 |---|---|---|
 | 3.4 | Animated avatars; formatting and cards in the terminal interface (the marks are removed there, spoilers are `▒`, cards not shown). Link previews, bot cards and spoilers (0.20.0), formatting and links in the text (0.24.0) are done. | S–M |
-| 3.8 | Forums. Threads, what is missing: creating, renaming, archiving and closing one, the archived private ones, the notification settings of a single thread, the panel in the terminal interface. Search by person, mention and date. Pinning and unpinning a message (needs `PIN_MESSAGES`); scrolling down from an old message towards the newer ones (today: a button back to the latest). Threads, the list of pinned messages and the search are done (0.22.0). | L |
+| 3.8 | Threads and forums, what is missing: files in a new post, adding people to a private thread, the slow mode and the time before archiving, the panel and the forums in the terminal interface. Scrolling down from an old message towards the newer ones (today: a button back to the latest). The rest is done (0.24.0), to try on Discord. | M |
 | 3.9 | Bots: commands that want a file, menus of people, roles and channels in a form (today the official client is suggested). Sending stickers, polls and voice messages, forwarding (all shown since 0.24.0, polls can be voted); Lottie stickers (vectors) show only their name. To try on Discord: a vote, a real voice message, a bot's button, command and form. | M |
 | 3.10 | The webcam on Linux (seeing the others' works everywhere; sending yours is done on Windows in 0.21.0). | M |
 | 3.11 | Server management: roles, channels, invites, server settings (today only moderation of members). | L |

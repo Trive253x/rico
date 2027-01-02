@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use chrono::NaiveDate;
 use iced::widget::column;
 
 use super::found::{ListEnd, Row};
@@ -20,6 +21,37 @@ fn input_id() -> iced::widget::Id {
     iced::widget::Id::new("search")
 }
 
+/// A filter that wants something written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    From,
+    Mentions,
+    Since,
+    Until,
+}
+
+#[derive(Debug, Clone)]
+pub enum FilterMsg {
+    /// Opens the choice, or takes the filter away.
+    Toggle(Filter),
+    Input(String),
+    Person(String, String),
+    Day,
+}
+
+/// A day as it is written: 31/12/2026 or 2026-12-31.
+fn day(s: &str) -> Option<NaiveDate> {
+    let s = s.trim();
+    ["%d/%m/%Y", "%Y-%m-%d"]
+        .iter()
+        .find_map(|f| NaiveDate::parse_from_str(s, f).ok())
+        .filter(|d| (2015..3000).contains(&chrono::Datelike::year(d)))
+}
+
+fn filter_id() -> iced::widget::Id {
+    iced::widget::Id::new("search-filter")
+}
+
 #[derive(Debug, Default)]
 pub struct Search {
     /// The server searched, or the conversation (direct messages).
@@ -28,6 +60,15 @@ pub struct Search {
     input: String,
     only_channel: bool,
     has: Option<Has>,
+    from: Option<(String, String)>,
+    mentions: Option<(String, String)>,
+    since: Option<NaiveDate>,
+    until: Option<NaiveDate>,
+    /// The filter being chosen, what is written for it, and the people it
+    /// can be.
+    choosing: Option<Filter>,
+    written: String,
+    people: Vec<(String, String)>,
     /// What the results answer.
     asked: Option<SearchQuery>,
     pub rows: Vec<Row>,
@@ -105,6 +146,7 @@ impl Gui {
                 };
                 return self.start_search();
             }
+            Message::SearchFilter(m) => return self.search_filter(m),
             Message::MoreResults if !self.search.loading => return self.fetch_results(),
             Message::SearchLoaded { request, result } if request == self.search.request => {
                 self.search.loading = false;
@@ -136,6 +178,57 @@ impl Gui {
         Task::none()
     }
 
+    fn search_filter(&mut self, m: FilterMsg) -> Task<Message> {
+        let s = &mut self.search;
+        match m {
+            FilterMsg::Toggle(f) => {
+                s.written.clear();
+                let on = match f {
+                    Filter::From => s.from.take().is_some(),
+                    Filter::Mentions => s.mentions.take().is_some(),
+                    Filter::Since => s.since.take().is_some(),
+                    Filter::Until => s.until.take().is_some(),
+                };
+                let open = s.choosing == Some(f);
+                s.choosing = (!on && !open).then_some(f);
+                if on {
+                    return self.start_search();
+                }
+                self.find_people();
+                return iced::widget::operation::focus(filter_id());
+            }
+            FilterMsg::Input(t) => {
+                s.written = t.chars().filter(|c| !c.is_control()).take(64).collect();
+                self.find_people();
+                return Task::none();
+            }
+            FilterMsg::Person(id, name) => match s.choosing {
+                Some(Filter::From) => s.from = Some((id, name)),
+                Some(Filter::Mentions) => s.mentions = Some((id, name)),
+                _ => return Task::none(),
+            },
+            FilterMsg::Day => {
+                let day = day(&s.written);
+                match s.choosing {
+                    Some(Filter::Since) if day.is_some() => s.since = day,
+                    Some(Filter::Until) if day.is_some() => s.until = day,
+                    _ => return Task::none(),
+                }
+            }
+        }
+        self.search.choosing = None;
+        self.start_search()
+    }
+
+    fn find_people(&mut self) {
+        let s = &mut self.search;
+        s.people = if matches!(s.choosing, Some(Filter::From | Filter::Mentions)) {
+            self.store.choices_for(&s.channel_id, 5, &[], &s.written)
+        } else {
+            Vec::new()
+        };
+    }
+
     /// A new search with what is written and chosen. With nothing to look
     /// for the results go away and nothing is asked.
     fn start_search(&mut self) -> Task<Message> {
@@ -148,12 +241,21 @@ impl Gui {
         // An answer still on its way is no longer wanted.
         s.request += 1;
         let content = s.input.trim().to_string();
-        s.asked = (!content.is_empty() || s.has.is_some()).then(|| SearchQuery {
+        let filtered = s.has.is_some()
+            || s.from.is_some()
+            || s.mentions.is_some()
+            || s.since.is_some()
+            || s.until.is_some();
+        s.asked = (!content.is_empty() || filtered).then(|| SearchQuery {
             guild_id: s.guild_id.clone(),
             channel_id: s.channel_id.clone(),
             only_channel: s.only_channel || s.guild_id.is_none(),
             content,
             has: s.has,
+            from: s.from.as_ref().map(|(id, _)| id.clone()),
+            mentions: s.mentions.as_ref().map(|(id, _)| id.clone()),
+            since: s.since,
+            until: s.until,
         });
         self.fetch_results()
     }
@@ -245,6 +347,40 @@ impl Gui {
     }
 }
 
+/// What the filter being chosen wants: a day, or someone.
+fn filter_choice(s: &Search, f: Filter) -> Element<'_, Message> {
+    let msg = Message::SearchFilter;
+    let days = matches!(f, Filter::Since | Filter::Until);
+    let hint = if days {
+        t("Day/month/year, then Enter", "Giorno/mese/anno, poi Invio")
+    } else {
+        t("Who?", "Chi?")
+    };
+    let field = text_input(hint, &s.written)
+        .id(filter_id())
+        .on_input(move |s| msg(FilterMsg::Input(s)))
+        .on_submit_maybe(days.then(|| msg(FilterMsg::Day)))
+        .size(13)
+        .padding(8)
+        .style(input);
+    let wrong = (days && s.written.trim().len() >= 10 && day(&s.written).is_none()).then(|| {
+        text(t("This is not a day.", "Questo non è un giorno."))
+            .size(12)
+            .color(pal::red())
+    });
+    let people = s.people.iter().take(8).map(|(id, name)| {
+        button(text(name).size(13).shaping(Shaping::Advanced))
+            .width(Length::Fill)
+            .padding([5, 8])
+            .style(list_item(false))
+            .on_press(msg(FilterMsg::Person(id.clone(), name.clone())))
+            .into()
+    });
+    column![field, wrong, Column::with_children(people)]
+        .spacing(4)
+        .into()
+}
+
 pub fn view<'a>(
     s: &'a Search,
     store: &'a Store,
@@ -283,7 +419,23 @@ pub fn view<'a>(
     ] {
         chips = chips.push(chip(label, s.has == Some(has), Message::SearchHas(has)));
     }
-    let fixed = column![field, chips.wrap().vertical_spacing(6)].spacing(8);
+    let filter = |f, label: &'static str, chosen: Option<String>| {
+        let on = chosen.is_some() || s.choosing == Some(f);
+        let label = chosen.map_or_else(|| format!("{label}…"), |c| format!("{label} {c} ×"));
+        forum::chip(label, on, Message::SearchFilter(FilterMsg::Toggle(f)))
+    };
+    let person = |p: &Option<(String, String)>| p.as_ref().map(|(_, name)| name.clone());
+    let date = |d: Option<NaiveDate>| d.map(|d| d.format("%d/%m/%Y").to_string());
+    for c in [
+        filter(Filter::From, t("From", "Da"), person(&s.from)),
+        filter(Filter::Mentions, t("Mentions", "Menziona"), person(&s.mentions)),
+        filter(Filter::Since, t("Since", "Dal"), date(s.since)),
+        filter(Filter::Until, t("Before", "Prima del"), date(s.until)),
+    ] {
+        chips = chips.push(c);
+    }
+    let choice = s.choosing.map(|f| filter_choice(s, f));
+    let fixed = column![field, chips.wrap().vertical_spacing(6), choice].spacing(8);
 
     let mut list = Column::new().spacing(6);
     if s.total > 0 {

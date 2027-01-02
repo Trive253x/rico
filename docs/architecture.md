@@ -107,6 +107,9 @@ src/
 │   │                       actions over the message under the mouse
 │   ├── mention.rs          the `@` list over the message field, tags on sending
 │   ├── bots.rs             buttons and menus of bots, `/` commands, forms
+│   ├── forum.rs            the posts of a forum
+│   ├── places.rs           menu of a channel, thread or conversation (mute,
+│   │                       notifications, archive…); new thread, post, pin
 │   ├── social.rs           blocking, nicknames, notes, private groups, invites
 │   ├── specials.rs         polls, voice messages, stickers, forwarded messages
 │   ├── selectable.rs       message text that can be selected and copied
