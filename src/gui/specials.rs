@@ -344,7 +344,7 @@ pub(super) fn mark<'a>(on: bool, several: bool) -> Element<'a, Message> {
         .into()
 }
 
-fn answer_style(on: bool, status: iced::widget::button::Status) -> iced::widget::button::Style {
+pub(super) fn answer_style(on: bool, status: iced::widget::button::Status) -> iced::widget::button::Style {
     let hovered = matches!(
         status,
         iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed

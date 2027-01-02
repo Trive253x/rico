@@ -968,6 +968,8 @@ impl App {
             }
             GatewayEvent::MembersChunk(c) => self.store.add_members(*c),
             GatewayEvent::VoiceState(v) => self.store.apply_voice_state(&v, None),
+            // Bots' buttons and commands are not in the terminal.
+            GatewayEvent::BotFailed(_) | GatewayEvent::BotForm(_) | GatewayEvent::BotChoices(..) => {}
             GatewayEvent::Recipient(r, add) => self.store.group_person(&r.channel_id, r.user, add),
             GatewayEvent::RelationshipUpsert(r) => self.store.upsert_relationship(*r),
             GatewayEvent::RelationshipRemove(id) => self.store.remove_relationship(&id),

@@ -52,6 +52,8 @@ impl ChannelRow {
 #[derive(Default)]
 pub struct Store {
     pub me: Option<User>,
+    /// Our gateway session, which goes with what is sent to bots.
+    pub session_id: Option<String>,
     /// Servers, in Discord's order. Added and removed only through
     /// `upsert_guild` and `remove_guild` (they keep `rail` up to date).
     pub guilds: Vec<Guild>,
@@ -242,6 +244,7 @@ impl Store {
         }
         self.users.insert(r.user.id.clone(), r.user.clone());
         self.me = Some(r.user);
+        self.session_id = Some(r.session_id);
         self.set_relationships(r.relationships, &r.presences);
 
         self.guilds.clear();
@@ -640,6 +643,54 @@ impl Store {
             channel_id,
             permissions::VIEW_CHANNEL | permissions::SEND_MESSAGES | permissions::READ_MESSAGE_HISTORY,
         )
+    }
+
+    /// We can use bots' commands in the channel.
+    pub fn can_use_commands(&self, channel_id: &str) -> bool {
+        self.is_active(channel_id)
+            && self.can_send(channel_id)
+            && self.can(channel_id, permissions::USE_APPLICATION_COMMANDS)
+    }
+
+    /// What a bot's menu or a command's option can be given besides its own
+    /// choices, by name: people, roles or channels of the place. `kind` as
+    /// in the menus (5 people, 6 roles, 7 both, 8 channels).
+    pub fn choices_for(
+        &self,
+        channel_id: &str,
+        kind: u8,
+        channel_types: &[u8],
+        query: &str,
+    ) -> Vec<(String, String)> {
+        let q = query.to_lowercase();
+        let guild = self.channel_guild.get(channel_id).and_then(|g| self.guild(g));
+        let mut out = Vec::new();
+        if matches!(kind, 5 | 7) {
+            let people = self.mention_candidates(channel_id, query);
+            out.extend(people.into_iter().filter_map(|c| match c.tagged {
+                Tagged::User(id) => Some((id, c.name)),
+                _ => None,
+            }));
+        }
+        let matches = |name: &str| name.to_lowercase().contains(&q);
+        if let Some(g) = guild {
+            if matches!(kind, 6 | 7) {
+                let roles = g.roles.iter().filter(|r| matches(&r.name));
+                out.extend(roles.map(|r| (r.id.clone(), r.name.clone())));
+            }
+            if kind == 8 {
+                let channels = g.channels.iter().filter(|c| {
+                    (channel_types.is_empty() || channel_types.contains(&c.kind))
+                        && self.can(&c.id, permissions::VIEW_CHANNEL)
+                });
+                out.extend(channels.filter_map(|c| {
+                    let name = c.name.as_deref().filter(|n| matches(n))?;
+                    Some((c.id.clone(), format!("#{name}")))
+                }));
+            }
+        }
+        out.truncate(crate::discord::components::MAX_OPTIONS);
+        out
     }
 
     /// We can attach files to messages in the channel.
@@ -1265,6 +1316,12 @@ impl Store {
         }
         if u.call.is_some() {
             m.call = u.call;
+        }
+        if let Some(f) = u.flags {
+            m.flags = f;
+        }
+        if let Some(c) = u.components {
+            m.components = c;
         }
         if let Some(mut poll) = u.poll {
             // An update for something else can leave the votes out.

@@ -44,6 +44,11 @@ brackets are pull requests.
   people, its name, leaving it; who is in it shows on the right.
 - **Joining a server** with an invite: the "+" in the server column, or Look
   under an invite in the chat. Rico shows which server it is before joining.
+- **Bots**: the buttons and menus under their messages work, `/` in the
+  message box lists their commands and helps to fill them in, and their forms
+  open in Rico, with a reminder that they come from a bot. A bot's messages
+  say APP beside its name and which command they answer; those only you see
+  can be hidden.
 - What Discord writes in a channel (someone joined, pinned a message,
   boosted the server, left the group…) is said on one line instead of
   "(system message)".

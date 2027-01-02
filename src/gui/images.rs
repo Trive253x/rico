@@ -319,6 +319,17 @@ impl Gui {
                         emojis += 1;
                     }
                 }
+                for c in &m.components {
+                    c.walk(&mut |c| {
+                        if let crate::discord::components::Component::Button(b) = c {
+                            if let Some((Some(id), _, animated)) = &b.emoji {
+                                let animated = *animated;
+                                wanted.push((media::emoji_url(id, animated), SmallKind::Emoji { animated }));
+                                emojis += 1;
+                            }
+                        }
+                    });
+                }
                 for e in crate::text::custom_emojis(&m.content) {
                     wanted.push((
                         media::emoji_url(&e.id, e.animated),

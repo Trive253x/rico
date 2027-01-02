@@ -258,6 +258,10 @@ impl Gui {
             if let Some(p) = self.mention.as_ref().filter(|p| !p.items.is_empty()) {
                 bars = bars.push(motion::rise(mention::view(p), 0));
             }
+            let place = self.store.channel_guild.get(&channel_id).unwrap_or(&channel_id);
+            if let Some(list) = bots::list_view(&self.bots, place) {
+                bars = bars.push(motion::rise(list, 0));
+            }
             if self.editing.is_some() {
                 bars = bars.push(compose::edit_bar());
             } else if let Some(r) = &self.replying {
@@ -275,7 +279,10 @@ impl Gui {
             t("Send", "Invia")
         };
         let can_attach = self.editing.is_none() && self.store.can_attach(&channel_id);
-        let composer: Element<'_, Message> = if can_send {
+        let command = bots::draft_view(&self.bots, &self.store).filter(|_| can_send);
+        let composer: Element<'_, Message> = if let Some(command) = command {
+            command
+        } else if can_send {
             row![
                 tooltip(
                     button(
@@ -299,7 +306,7 @@ impl Gui {
                     .placeholder(placeholder)
                     .on_action(Message::ComposerAction)
                     .key_binding(compose::key_binding(
-                        self.mention.as_ref().is_some_and(|p| !p.items.is_empty()),
+                        self.bots.listing() || self.mention.as_ref().is_some_and(|p| !p.items.is_empty()),
                         (self.composer.is_empty() && self.editing.is_none())
                             .then(|| self.store.last_editable(&channel_id))
                             .flatten(),
@@ -402,6 +409,7 @@ impl Gui {
             }
             let grouped = prev_author == Some(m.author.id.as_str())
                 && m.referenced_message.is_none()
+                && m.interaction.is_none()
                 && matches!((prev_time, ts), (Some(a), Some(b)) if (b - a).num_seconds() < GROUP_GAP_SECS);
 
             let mentions_me = ctx.mentions_me(m);
@@ -414,6 +422,7 @@ impl Gui {
                     small_images: &self.small_images,
                     revealed: &self.revealed,
                     specials: &self.specials,
+                    bots: &self.bots,
                 },
                 toggle_reactions,
             );
@@ -469,13 +478,15 @@ impl Gui {
                 ]
                 .spacing(6)
                 .align_y(Vertical::Top);
-                match &m.referenced_message {
-                    Some(r) => column![
-                        row![Space::new().width(COMPACT_TIME + 6.0), reply_preview(r, &ctx)],
-                        line
-                    ]
-                    .spacing(2)
-                    .into(),
+                let above = match (&m.referenced_message, &m.interaction) {
+                    (Some(r), _) => Some(reply_preview(r, &ctx)),
+                    (None, Some(u)) => Some(bots::used_line(self.store.name_in(guild, &u.user), &u.name)),
+                    (None, None) => None,
+                };
+                match above {
+                    Some(above) => column![row![Space::new().width(COMPACT_TIME + 6.0), above], line]
+                        .spacing(2)
+                        .into(),
                     None => line.into(),
                 }
             } else if grouped {
@@ -499,6 +510,9 @@ impl Gui {
                 let mut right = Column::new().spacing(2);
                 if let Some(r) = &m.referenced_message {
                     right = right.push(indent(reply_preview(r, &ctx)));
+                } else if let Some(u) = &m.interaction {
+                    let name = self.store.name_in(guild, &u.user);
+                    right = right.push(indent(bots::used_line(name, &u.name)));
                 }
                 right = right
                     .push(
@@ -516,6 +530,7 @@ impl Gui {
                                 &m.author.id,
                                 guild,
                             ),
+                            m.author.bot.then(bots::badge),
                             text(time).size(11).color(pal::muted()),
                         ]
                         .spacing(8)
@@ -565,7 +580,7 @@ impl Gui {
             // The actions only over the message under the mouse (or the one
             // waiting for the delete confirmation): computed for one message.
             let confirming = self.confirm_delete.as_deref() == Some(m.id.as_str());
-            let actions = (hovered || confirming)
+            let actions = ((hovered || confirming) && !m.is_ephemeral())
                 .then(|| {
                     let allowed = compose::Allowed {
                         react: self.store.can(
@@ -767,6 +782,7 @@ pub(super) struct Shown<'a> {
     small_images: &'a HashMap<String, Preview>,
     revealed: &'a HashSet<String>,
     specials: &'a specials::Specials,
+    bots: &'a bots::Bots,
 }
 
 pub(super) fn message_body<'a>(
@@ -781,6 +797,7 @@ pub(super) fn message_body<'a>(
         small_images,
         revealed,
         specials,
+        bots,
     } = shown;
     let mut col = Column::new().spacing(6);
     let text_spoilers = Spoilers::new(&m.id, "t", revealed);
@@ -817,7 +834,11 @@ pub(super) fn message_body<'a>(
         for code in invites.iter().take(MAX_INVITES) {
             col = col.push(social::invite_line(code));
         }
+    } else if m.is_loading() {
+        let note = t("The bot is thinking…", "Il bot sta pensando…");
+        col = col.push(text(note).size(13).color(pal::muted()));
     } else if m.attachments.is_empty()
+        && m.components.is_empty()
         && m.embeds.is_empty()
         && m.sticker_items.is_empty()
         && m.poll.is_none()
@@ -950,6 +971,21 @@ pub(super) fn message_body<'a>(
             &spoilers,
             prefs.show_images,
         ));
+    }
+
+    let piece_text = |s: &str, n: usize| {
+        let spoilers = Spoilers::new(&m.id, &format!("c{n}"), revealed);
+        rich_blocks(blocks(s, ctx), false, small_images, ctx.guild_id, &spoilers, 14.0)
+    };
+    col = col.push(bots::pieces(&bots::Drawn {
+        message: m,
+        bots,
+        images: small_images,
+        text: &piece_text,
+        active: interactive,
+    }));
+    if m.is_ephemeral() {
+        col = col.push(bots::only_you(&m.id));
     }
 
     if !m.reactions.is_empty() && prefs.show_reactions {

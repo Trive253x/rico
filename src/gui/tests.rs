@@ -207,6 +207,62 @@ fn people_and_groups_in_the_demo() {
 }
 
 #[test]
+fn bots_in_the_demo() {
+    use bots::BotMsg as B;
+    let mut gui = demo();
+    let _ = gui.update(Message::OpenChannel(crate::demo::UNREAD_CHANNEL.into()));
+    let send = |gui: &mut Gui, m: B| {
+        let _ = gui.update(Message::Bot(m));
+        let _ = gui.view();
+    };
+    // The list follows what is written, and closes.
+    let _ = gui.update(Message::ComposerChanged("/".into()));
+    assert!(gui.bots.listing());
+    let _ = gui.view();
+    let _ = gui.update(Message::ComposerChanged("/nothing like this".into()));
+    assert!(!gui.bots.listing());
+    let _ = gui.update(Message::ComposerChanged("/jo".into()));
+    // Enter takes the command, and does not send the text.
+    let before = gui.store.messages[crate::demo::UNREAD_CHANNEL].len();
+    let _ = gui.update(Message::Send);
+    assert!(gui.bots.writing() && gui.composer.is_empty());
+    assert_eq!(gui.store.messages[crate::demo::UNREAD_CHANNEL].len(), before);
+    send(&mut gui, B::Write("friday".into()));
+    send(&mut gui, B::Submit);
+    assert!(gui.bots.writing(), "the role is missing");
+    send(&mut gui, B::Give("Attack".into(), "Attack".into()));
+    send(&mut gui, B::Submit);
+    assert!(!gui.bots.writing());
+
+    // Menus open and close; only one at a time.
+    let menu = || B::Menu {
+        message_id: "61017".into(),
+        custom_id: "role".into(),
+    };
+    send(&mut gui, menu());
+    send(&mut gui, B::MenuChoose("a".into()));
+    send(&mut gui, menu());
+    send(&mut gui, menu());
+    send(
+        &mut gui,
+        B::Press {
+            message_id: "61017".into(),
+            custom_id: "not there".into(),
+        },
+    );
+
+    // A form nobody asked for does not open.
+    let _ = gui.bot_form(crate::demo::form("123"));
+    assert!(!gui.bots.filling());
+
+    // Only what only we see can be taken away like this.
+    let there = |gui: &Gui, id: &str| gui.store.find_message(crate::demo::UNREAD_CHANNEL, id).is_some();
+    send(&mut gui, B::Dismiss("61017".into()));
+    send(&mut gui, B::Dismiss("61018".into()));
+    assert!(there(&gui, "61017") && !there(&gui, "61018"));
+}
+
+#[test]
 fn voting_in_the_demo() {
     use specials::SpecialMsg as S;
     let mut gui = demo();

@@ -161,6 +161,10 @@ pub fn special_note(m: &crate::discord::models::Message, ctx: &Ctx) -> Option<St
     if let Some(p) = &m.poll {
         return Some(tf!("Poll: {}", "Sondaggio: {}", p.question.text));
     }
+    let pieces = crate::discord::components::texts(&m.components);
+    if m.content.is_empty() && !pieces.is_empty() {
+        return Some(render_content(&pieces.join("\n"), ctx));
+    }
     if let Some(s) = m.sticker_items.first() {
         return Some(tf!("Sticker: {}", "Adesivo: {}", s.name));
     }
